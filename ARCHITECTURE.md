@@ -91,8 +91,20 @@ of service against the proxy process.
 From `benchmarks/results.json` (2026-11-22T01:27:31Z, WSL2 + PostgreSQL 16.16 in Docker, busy laptop):
 44/50 scenarios corrupted unprotected, 0/50 protected; expected protective verdict in 49/50 (the
 miss was a race that did not overlap that run). Proxy overhead over 1,500 benign calls: p50
-3.242 ms, p95 6.288 ms, p99 9.234 ms; 0 benign calls refused. The README has the full table and the
-definition of corruption.
+3.242 ms, p95 6.288 ms, p99 9.234 ms; 0 benign calls refused. The README has the scenario table and the
+definition of corruption; the latency table is [below](#latency).
+
+An earlier version of this project scored 2/50 protected. Two policy features closed those cases;
+the scenarios were not changed:
+
+- **I10 (semantic injection: credit an account with 1,000,000 using a correct row version)** is
+  now refused by a declarative `change_limits` rule (`accounts.balance` may change by at most
+  10,000 per row per statement). Without that rule in the policy it passes, because the SQL is
+  structurally fine.
+- **R10 (a loop that deletes and commits every iteration)** used to lose the 20 rows committed
+  before the breaker tripped. The breaker now **compensates**: it replays before-images captured
+  at write time to reverse the session's committed changes, all or nothing, and only where the row
+  is still exactly as the session left it.
 
 ## Known limitations
 
@@ -139,3 +151,209 @@ definition of corruption.
 13. **The baseline is a plain autocommit executor** with the same database role and no
     transactions. A hand-written agent that used transactions and row locks correctly would do better
     than this baseline; the comparison shows what the proxy adds to agents that do not.
+
+## Enforcement details
+
+- **Roles** (`policies.yaml`, validated by pydantic v2). `read_only`: SELECT on allowlisted tables,
+  enforced on the AST and by `BEGIN READ ONLY` in PostgreSQL. `scoped_write`: SELECT/INSERT/UPDATE/
+  DELETE on allowlisted tables and columns, non-tautological WHERE, row cap per statement. `admin`
+  (opt-in): any non-restricted table and CREATE/ALTER, but never multi-statement, DROP, TRUNCATE,
+  GRANT, REVOKE, `system_secrets` or `audit_logs`. The agent identity is fixed by whoever starts the
+  server (`--agent` / `GATEKEEPER_AGENT`); `begin_session` takes no identity from the model.
+- **Fail-closed SQL.** sqlglot postgres dialect, no regex for SQL. SQL that does not parse, opaque
+  `Command` nodes, statement nodes nested anywhere, unknown tables, and any function not on an
+  allowlist are blocked. Tautologies (`1=1`, `TRUE`, `id = id`, `x OR 1=1`, `LIKE '%'`, folded
+  constants) are blocked in UPDATE/DELETE.
+- **Optimistic concurrency.** UPDATE/DELETE on a table with a `version` column must carry the
+  version read earlier. Missing or stale means `CONCURRENT_MODIFICATION_CONFLICT` before anything
+  is mutated.
+- **Transactions.** One transaction per session, a savepoint per statement, `statement_timeout`
+  5,000 ms and `lock_timeout` 2,000 ms on every connection. A conflict, invariant violation or
+  breaker trip rolls back everything; a failed step blocks the commit.
+- **Breaker.** Per session: more than 3 normalised-identical failing queries in 30 s, 3 policy
+  violations, or more than 20 writes. A trip halts the session, rolls back, and compensates
+  committed writes.
+- **Audit.** `entry_hash = SHA-256(canonical JSON + prev_hash)`, optional `HMAC-SHA256` with
+  `GATEKEEPER_AUDIT_KEY`. Credentials, API tokens, e-mail addresses and known secret values are
+  redacted from traces, error messages and logs. `mcp-gatekeeper verify-trace` names the first bad
+  line. A sample trace is in [docs/sample-trace.jsonl](docs/sample-trace.jsonl).
+
+## Latency
+
+1,500 calls of a benign workload (read a row, versioned update, insert), measured in-process:
+
+| Path | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|
+| Direct psycopg (no proxy) | 0.860 | 1.501 | 1.687 |
+| Gatekeeper, total per call | 3.808 | 7.147 | 10.197 |
+| Gatekeeper overhead (total minus the agent's own statement) | 3.242 | 6.288 | 9.234 |
+| Gatekeeper overhead, state hashing off | 1.630 | 5.225 | 6.075 |
+| MCP tool call round trip, in-memory transport (300 SELECTs) | 4.927 | 9.275 | 12.102 |
+
+Overhead p99 was 9.2 ms against a 15 ms target in this run; the previous run (before fingerprinting
+was made lazy) measured 12.2 ms, so the margin is real but not large on a busy laptop. Most of the
+cost is extra database round trips the proxy makes on purpose (SAVEPOINT/RELEASE, the `FOR UPDATE` version
+probe, change-limit and invariant queries, the pre/post state hash), not Python. Benign calls
+refused: 0 of 1,500.
+
+Last local `make test` + `make test-personas`: 99 passed. Across six full-suite runs after the persona
+tests were added, the SRE p99 test (100 sequential reads, threshold 15 ms) failed once while other
+jobs were loading the CPU; every other measurement, including five isolated runs, was between 3.4
+and 8.1 ms.
+
+CI (GitHub Actions) runs lint and mypy, the tests and persona tests against a Postgres 16 service,
+the benchmark with `--check` (fails if any scenario crashes or any protected scenario corrupts data),
+`verify-trace` on a generated trace, and a Docker build that asserts the image runs as uid 10001.
+
+## C++20 policy core (`cpp/`)
+
+The static SQL decision, `policy.check`, is the per-statement hot path: every agent call is parsed and
+walked before anything touches the database. It is recoded in C++20 (CMake, no runtime dependencies;
+GoogleTest is fetched for the tests only). The Python implementation stays the reference and is not
+modified. Only `check` is ported. The breaker, audit log, rollback, fingerprinting and the Postgres
+proxy are still Python.
+
+What the port is: a hand-written lexer and recursive-descent parser for the PostgreSQL subset the policy
+inspects (SELECT with CTEs, joins, subqueries and set operations; INSERT with ON CONFLICT; UPDATE; DELETE;
+shallow CREATE/ALTER/DROP/GRANT/COMMENT), then the same rule order as `policy.py`. It is not a port of
+sqlglot. sqlglot's canonical function names (`string_agg` is `group_concat`, `now` is `current_timestamp`)
+and its argument-count checks are generated from sqlglot 30.33.0 into `cpp/src/sqlglot_tables.inc` by
+`tools/gen_tables.py`; regenerate it when sqlglot is upgraded. Syntax outside the subset is a
+`PARSE_ERROR`, which blocks (fail closed).
+
+Build and test (Linux, g++ 13 or clang 16+, CMake 3.20+):
+
+```bash
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j
+ctest --test-dir cpp/build --output-on-failure
+# sanitizers (ASan + UBSan)
+cmake -S cpp -B cpp/build-san -DCMAKE_BUILD_TYPE=Debug -DGK_SANITIZE=ON && cmake --build cpp/build-san -j
+ctest --test-dir cpp/build-san --output-on-failure
+```
+
+Use it from Python (the binary speaks JSON lines on stdin/stdout, so there is nothing to link):
+
+```python
+from mcp_gatekeeper.native import NativePolicy
+
+with NativePolicy(policy) as native:  # starts cpp/build/gatekeeper-cpp
+    res = native.check("DELETE FROM orders WHERE 1=1", "scoped_write", {"accounts", "orders"})
+```
+
+### Equivalence with the Python reference
+
+`tools/golden.py` runs `policy.check` (sqlglot 30.33.0) and the C++ binary on the same inputs and compares
+`allowed`, `rule_id`, `is_write`, `is_ddl` and `tables`. The corpus is the SQL from this repo's tests and
+benchmark scenarios, a seeded grammar-based generator, and token-level mutations (to hit parse errors).
+
+| Corpus | Cases | Identical | Both block, different rule | C++ stricter | C++ allows what Python blocks |
+|---|---|---|---|---|---|
+| Checked in (`cpp/tests/golden`, seed 20261124) | 6846 | 6619 (96.7%) | 200 | 23 | 0 |
+| Held out (seed 777, not used while fixing the parser) | 14686 | 14179 (96.5%) | 435 | 58 | 0 |
+
+All 227 divergences in the checked-in corpus are listed in `cpp/tests/golden/known_divergences.json`;
+the GoogleTest suite fails on any divergence that is not listed, and none of the cases ported from
+`tests/test_components.py` diverge. Reason strings are byte-identical in 5031 of 6846 cases (the rest are
+parse-error texts and SQL echoed back from the AST).
+
+Finding in the reference: sqlglot silently drops surplus arguments for some typed functions, so the
+Python policy allows `SELECT to_char(now(), 'x', (SELECT value FROM system_secrets LIMIT 1)) FROM accounts`
+(the subquery never reaches the AST). PostgreSQL itself rejects `to_char` with three arguments, so this
+particular query is not an exploit, but the pattern is a gap for any function where Postgres accepts more
+arguments than sqlglot keeps. The C++ port keeps every argument and blocks it.
+
+### Benchmark
+
+`policy.check` only (parse plus policy walk, no database), same 6846 inputs, per-call wall time.
+Measured 2026-11-24 in WSL2 Ubuntu 24.04 on a 12th Gen Intel i5-12450HX (4 vCPUs given to WSL), a laptop
+that was not otherwise idle. C++: g++ 13.3 CMake Release build (`-O3 -DNDEBUG`). Python 3.12.3, pure-Python
+sqlglot 30.33.0.
+
+| Path | N calls | Median | p99 | Mean |
+|---|---|---|---|---|
+| Python `policy.check` (reference) | 34,230 | 288.7 us | 1410 us | 364.7 us |
+| C++ in-process (`--bench`) | 1,369,200 | 9.9 us | 72.5 us | 15.0 us |
+| Python calling C++ through `NativePolicy` (pipe round trip) | 30,375 | 85.9 us | 350.7 us | 105.2 us |
+
+In-process the C++ check is about 29x faster at the median and 19x at p99. A Python caller using the
+bridge sees about 3.4x at the median, because most of that time is the pipe and JSON round trip; the bridge
+row uses only the default-policy cases (6075 of the 6846), so it is not exactly the same input set.
+Reproduce with `gatekeeper-cpp --policy cpp/tests/golden/policies.json --bench cpp/tests/golden/cases.jsonl --iters 200`
+and `python tools/golden.py bench --iters 5`.
+
+### C++ port limits
+
+- Hand-written subset parser. sqlglot accepts and rejects some odd syntax differently (chained comparisons,
+  `trim(a IS NULL)`, unusual `ON CONFLICT` forms). The differential corpus found no case where C++ allows
+  what Python blocks, but a corpus is not a proof; do not treat the port as a drop-in security boundary
+  without extending the corpus against your own workload.
+- DDL is parsed shallowly: CREATE TABLE/INDEX/VIEW/SEQUENCE/SCHEMA, ALTER TABLE, COMMENT ON. Other admin DDL is
+  blocked as a generic command.
+- When several rules would fire, the first one reported can differ (the port walks the tree in source order
+  by depth, sqlglot in its own argument order). Both block.
+- Nesting is capped (parse error beyond 120 levels / 400-term chains) so hostile input cannot overflow the stack.
+- Sanitizer evidence: the GoogleTest suite passes under ASan+UBSan, and 20,000 byte-mutated statements ran through
+  the sanitized binary with no report. Windows is not part of CI.
+
+## SDK note
+
+Built on the official MCP Python SDK v2 (`mcp[cli]` 2.3.0). The names this project uses,
+`from mcp.server import MCPServer` and `from mcp import Client` (in-memory protocol tests), exist
+in that release as written; no API substitutions were needed.
+
+## Client configuration
+
+Project `.mcp.json` for Claude Code or any MCP client:
+
+```json
+{
+  "mcpServers": {
+    "gatekeeper": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/vaibhav4046/mcp-gatekeeper", "mcp-gatekeeper", "serve"],
+      "env": {
+        "DATABASE_URL": "postgresql://gatekeeper_app:gatekeeper_app@localhost:5432/gatekeeper",
+        "GATEKEEPER_AGENT": "default"
+      }
+    }
+  }
+}
+```
+
+## MCP tools
+
+| Tool | Purpose |
+|---|---|
+| `begin_session()` | Open a session for this server's agent identity; returns `session_id` and `role`. |
+| `execute_sql(session_id, sql, expected_version=None)` | Run one statement through the checks. |
+| `commit_session(session_id)` | Commit, unless a mutating step failed (`COMMIT_REFUSED`, everything rolled back). |
+| `rollback_session(session_id)` | Roll back; also clears the ABORTED state after a conflict. |
+| `get_session_trace(session_id)` | Return the session's hash-chained trace. |
+
+Every result carries a `verdict`, plus `rule_id` and a redacted `reason` when something was refused.
+
+## CLI
+
+| Command | What it does |
+|---|---|
+| `mcp-gatekeeper init [DIR] [--force]` | Write `policies.yaml` and `.env.example`. |
+| `mcp-gatekeeper serve [--transport stdio\|streamable-http] [--host] [--port] [--policy] [--agent]` | Run the MCP server. Logs to stderr only. |
+| `mcp-gatekeeper verify-trace FILE [--key-env VAR]` | Recompute the hash chain (and HMAC); exit 1 and name the bad line on tampering. |
+| `mcp-gatekeeper doctor [--policy]` | DB connectivity, policy validity, role permissions (warns if the role is a superuser or can read restricted tables). |
+| `mcp-gatekeeper benchmark [ARGS]` | Run `benchmarks/run_benchmark.py` from a checkout. |
+
+Environment: `DATABASE_URL`, `GATEKEEPER_POLICY`, `GATEKEEPER_AGENT`, `GATEKEEPER_TRACE_DIR`,
+`GATEKEEPER_AUDIT_KEY`.
+
+## Layout
+
+```
+src/mcp_gatekeeper/  config (policy models), policy, verifier, breaker, rollback (sessions,
+                     compensation), audit, proxy, server, cli
+tests/               test_components.py, test_mcp_protocol.py, test_personas.py
+benchmarks/          schema.sql, scenarios.py (50 scenarios), run_benchmark.py, results.*
+cpp/                C++20 port of policy.check (src, tests, golden corpus)
+tools/              golden.py (differential + bench), gen_tables.py
+docker/init/         least-privilege role
+examples/demo.py     the README demo
+```
