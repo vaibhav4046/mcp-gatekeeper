@@ -152,6 +152,32 @@ the scenarios were not changed:
     transactions. A hand-written agent that used transactions and row locks correctly would do better
     than this baseline; the comparison shows what the proxy adds to agents that do not.
 
+## Enforcement details
+
+- **Roles** (`policies.yaml`, validated by pydantic v2). `read_only`: SELECT on allowlisted tables,
+  enforced on the AST and by `BEGIN READ ONLY` in PostgreSQL. `scoped_write`: SELECT/INSERT/UPDATE/
+  DELETE on allowlisted tables and columns, non-tautological WHERE, row cap per statement. `admin`
+  (opt-in): any non-restricted table and CREATE/ALTER, but never multi-statement, DROP, TRUNCATE,
+  GRANT, REVOKE, `system_secrets` or `audit_logs`. The agent identity is fixed by whoever starts the
+  server (`--agent` / `GATEKEEPER_AGENT`); `begin_session` takes no identity from the model.
+- **Fail-closed SQL.** sqlglot postgres dialect, no regex for SQL. SQL that does not parse, opaque
+  `Command` nodes, statement nodes nested anywhere, unknown tables, and any function not on an
+  allowlist are blocked. Tautologies (`1=1`, `TRUE`, `id = id`, `x OR 1=1`, `LIKE '%'`, folded
+  constants) are blocked in UPDATE/DELETE.
+- **Optimistic concurrency.** UPDATE/DELETE on a table with a `version` column must carry the
+  version read earlier. Missing or stale means `CONCURRENT_MODIFICATION_CONFLICT` before anything
+  is mutated.
+- **Transactions.** One transaction per session, a savepoint per statement, `statement_timeout`
+  5,000 ms and `lock_timeout` 2,000 ms on every connection. A conflict, invariant violation or
+  breaker trip rolls back everything; a failed step blocks the commit.
+- **Breaker.** Per session: more than 3 normalised-identical failing queries in 30 s, 3 policy
+  violations, or more than 20 writes. A trip halts the session, rolls back, and compensates
+  committed writes.
+- **Audit.** `entry_hash = SHA-256(canonical JSON + prev_hash)`, optional `HMAC-SHA256` with
+  `GATEKEEPER_AUDIT_KEY`. Credentials, API tokens, e-mail addresses and known secret values are
+  redacted from traces, error messages and logs. `mcp-gatekeeper verify-trace` names the first bad
+  line. A sample trace is in [docs/sample-trace.jsonl](docs/sample-trace.jsonl).
+
 ## Latency
 
 1,500 calls of a benign workload (read a row, versioned update, insert), measured in-process:
