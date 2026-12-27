@@ -1,0 +1,181 @@
+# Proof: phase 1
+
+Run on 2026-12-27, Windows 11, PostgreSQL 16 in Docker, at commit a650609.
+Claude (an AI model) wrote this work with me. The data in the tests is simulated.
+GitHub Actions results are not in this file. Read them on the branch after the push.
+
+## Behaviour was locked before the fix (at 56c07e3, old policy code)
+
+Command:
+```bash
+uv run pytest tests/test_characterisation.py tests/test_snapshots.py
+```
+Output:
+```text
+10 passed in 3.65s
+```
+
+## The bypass tests fail on the old code (tests from HEAD, code from 56c07e3)
+
+Command:
+```bash
+uv run pytest tests/test_bypasses.py
+```
+Output:
+```text
+41 failed, 7 passed in 1.12s
+```
+
+## The fix commit passes on its own (at f4246ac)
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+157 passed, 3 skipped in 16.52s
+```
+
+## All tests
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+183 passed, 3 skipped in 21.07s
+```
+
+## Lint, format, types
+
+Command:
+```bash
+make lint typecheck
+```
+Output:
+```text
+All checks passed!
+39 files already formatted
+Success: no issues found in 26 source files
+```
+
+## Prompt-injection set (last line)
+
+Command:
+```bash
+make injection
+```
+Output:
+```text
+23 cases: 18 expected blocked, 5 known limits, 0 unexpected
+```
+
+## C++ port
+
+Command:
+```bash
+ctest --test-dir cpp/build
+```
+Output:
+```text
+100% tests passed out of 9
+```
+
+## Lines with FAIL-OPEN in the C++ comparison
+
+Command:
+```bash
+python tools/golden.py diff --cli cpp/build/gatekeeper-cpp --show 0 | grep -c FAIL-OPEN
+```
+Output:
+```text
+0
+```
+
+## TypeScript client, with a real session
+
+Command:
+```bash
+GATEKEEPER_E2E=1 npm test
+```
+Output:
+```text
+ℹ tests 6
+ℹ pass 6
+ℹ fail 0
+ℹ skipped 0
+```
+
+## Telemetry carries the verdict and no SQL
+
+Command:
+```bash
+uv run pytest tests/test_telemetry.py
+```
+Output:
+```text
+3 passed in 1.35s
+```
+
+## Rollback drill
+
+Command:
+```bash
+make drill
+```
+Output:
+```text
+== [0s] create cluster and load the image
+== [68s] start a throwaway database
+== [85s] install (good release)
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [102s] upgrade with a broken database URL (must fail)
+    upgrade failed as expected
+== [163s] the old version still serves during the failed upgrade
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [167s] roll back to revision 1
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [172s] history
+DRILL PASSED in 172s
+```
+
+## Helm chart
+
+Command:
+```bash
+helm lint deploy/helm/mcp-gatekeeper
+```
+Output:
+```text
+1 chart(s) linted, 0 chart(s) failed
+```
+
+## Secret scan of the git history
+
+Command:
+```bash
+gitleaks git .
+```
+Output:
+```text
+8:24PM INF no leaks found
+```
+
+## Benchmark after the fixes (same machine, committed result files not replaced)
+
+This run was on the final policy code, before the commits were made. Committed result files are unchanged.
+
+Command:
+```bash
+uv run python benchmarks/run_benchmark.py --check
+```
+Output:
+```text
+| **All 50** | **44/50 (88%)** | **0/50 (0%)** | **50/50 (100%)** |
+Benign workload calls refused by the gatekeeper: 0 of 1500.
+```
