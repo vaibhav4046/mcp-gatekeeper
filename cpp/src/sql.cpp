@@ -197,6 +197,7 @@ private:
     std::vector<Token> toks_;
     size_t i_ = 0;
     int depth_ = 0;
+    bool natural_join_ = false;
     static constexpr int kMaxDepth = 120;  // bounds recursion on hostile input (parse error instead of stack overflow)
 
     struct DepthGuard {
@@ -288,11 +289,14 @@ private:
 
     Node with_clause() {
         expect_word("WITH");
-        accept_word("RECURSIVE");
+        const bool recursive = accept_word("RECURSIVE");
         Node w = make(K::With);
+        w.flag = recursive;
         do {
             if (cur().type != T::Word && cur().type != T::QIdent) fail("expected CTE name");
+            const bool quoted = cur().type == T::QIdent;
             Node cte = make(K::Cte, next().text);
+            cte.quoted = quoted;
             if (op("(")) {
                 next();
                 while (!op(")")) {
@@ -365,7 +369,13 @@ private:
     }
 
     void query_tail(Node& n) {
-        if (word("ORDER")) order_by(n.kids);
+        if (word("ORDER")) {
+            const size_t first = n.kids.size();
+            order_by(n.kids);
+            // a bare name here refers to an output column of this query
+            for (size_t i = first; i < n.kids.size(); ++i)
+                if (n.kids[i].kind == K::Column && n.kids[i].schema.empty()) n.kids[i].flag = true;
+        }
         // LIMIT / OFFSET / FETCH may come in either order
         while (true) {
             if (accept_word("LIMIT")) {
@@ -427,7 +437,11 @@ private:
             into.kids.push_back(table_name());
             s.kids.push_back(std::move(into));
         }
+        const bool outer_natural = natural_join_;
+        natural_join_ = false;
         if (accept_word("FROM")) from_items(s.kids);
+        s.flag = natural_join_;
+        natural_join_ = outer_natural;
         if (word("WHERE")) set_where(s);
         if (word("GROUP")) {
             next();
@@ -464,15 +478,19 @@ private:
             }
             Node e = expression();
             std::string a;
+            bool quoted = false;
             if (accept_word("AS")) {
                 if (cur().type != T::Word && cur().type != T::QIdent) fail("expected alias");
+                quoted = cur().type == T::QIdent;
                 a = next().text;
             } else if (cur().type == T::QIdent || (cur().type == T::Word && !reserved(cur().up))) {
+                quoted = cur().type == T::QIdent;
                 a = next().text;
             }
             if (!a.empty()) {
                 Node al = make(K::Alias);
                 al.alias = a;
+                al.quoted = quoted;
                 al.kids.push_back(std::move(e));
                 out.push_back(std::move(al));
             } else {
@@ -508,7 +526,7 @@ private:
 
     Node table_name() { return table_from_parts(name_parts()); }
 
-    std::string opt_alias() {
+    std::string opt_alias(bool* column_list = nullptr) {
         std::string a;
         if (accept_word("AS")) {
             if (cur().type != T::Word && cur().type != T::QIdent) fail("expected alias");
@@ -517,6 +535,7 @@ private:
             a = next().text;
         }
         if (!a.empty() && op("(")) {
+            if (column_list) *column_list = true;
             next();
             while (!op(")")) {
                 if (cur().type == T::End) fail("unterminated alias column list");
@@ -533,7 +552,7 @@ private:
             if (accept_op(",")) { from_factor(out); continue; }
             if (word("JOIN") || word("INNER") || word("LEFT") || word("RIGHT") || word("FULL") || word("CROSS") ||
                 word("NATURAL")) {
-                accept_word("NATURAL");
+                if (accept_word("NATURAL")) natural_join_ = true;
                 if (accept_word("INNER") || accept_word("CROSS")) {}
                 else if (accept_word("LEFT") || accept_word("RIGHT") || accept_word("FULL")) accept_word("OUTER");
                 expect_word("JOIN");
@@ -541,7 +560,11 @@ private:
                 if (accept_word("ON")) out.push_back(expression());
                 else if (accept_word("USING")) {
                     expect_op("(");
-                    while (!op(")")) { if (cur().type == T::End) fail("unterminated USING"); next(); }
+                    while (!op(")")) {
+                        if (cur().type == T::End) fail("unterminated USING");
+                        if (cur().type == T::Word || cur().type == T::QIdent) out.push_back(make(K::Column, cur().text));
+                        next();
+                    }
                     next();
                 }
                 continue;
@@ -567,7 +590,7 @@ private:
                 next();
                 from_items(out);
                 expect_op(")");
-                opt_alias();
+                if (!opt_alias().empty()) natural_join_ = true;
             }
             return;
         }
@@ -589,7 +612,7 @@ private:
             expect_op(")");
             if (accept_word("REPEATABLE")) { expect_op("("); expression(); expect_op(")"); }
         }
-        t.alias = opt_alias();
+        t.alias = opt_alias(&t.flag);
         out.push_back(std::move(t));
     }
 

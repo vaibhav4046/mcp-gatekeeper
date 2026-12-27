@@ -541,14 +541,17 @@ class Gatekeeper:
             keys = [r[lim.primary_key] for r in verified.before if lim.primary_key in r]
             if not keys:
                 continue
-            q = psycopg.sql.SQL("SELECT {pk}, {col} FROM {t} WHERE {pk} = ANY(%s)").format(
+            q = psycopg.sql.SQL("SELECT to_jsonb({pk}), {col} FROM {t} WHERE {pk} = ANY(%s)").format(
                 pk=psycopg.sql.Identifier(lim.primary_key),
                 col=psycopg.sql.Identifier(lim.column),
                 t=psycopg.sql.Identifier(table),
             )
             now = {k: v for k, v in await (await sess.db.execute(q, (keys,))).fetchall()}
             for r in verified.before:
-                old, new = r.get(lim.column), now.get(r.get(lim.primary_key))
+                key = r.get(lim.primary_key)
+                if key is not None and key not in now:  # the row moved, so the limit cannot be checked
+                    return f"{table}.{lim.primary_key} changed; the {lim.column} limit cannot be checked"
+                old, new = r.get(lim.column), now.get(key)
                 if old is None or new is None:
                     continue
                 delta = abs(Decimal(str(new)) - Decimal(str(old)))
