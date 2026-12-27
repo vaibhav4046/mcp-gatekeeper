@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mcp-gatekeeper
+description: MCP safety proxy for PostgreSQL, served over streamable HTTP
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
