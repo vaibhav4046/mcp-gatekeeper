@@ -2,3 +2,7 @@
 a3efdf12a20e0644308c3932f85fbadf1a4f480f:tests/test_personas.py:stripe-access-token:76
 a3efdf12a20e0644308c3932f85fbadf1a4f480f:tests/test_components.py:stripe-access-token:271
 a3efdf12a20e0644308c3932f85fbadf1a4f480f:tests/test_components.py:stripe-access-token:275
+# Canary values in the demo database. Tests fail if an agent can read them. Not real secrets.
+a3efdf12a20e0644308c3932f85fbadf1a4f480f:benchmarks/schema.sql:generic-api-key:43
+a3efdf12a20e0644308c3932f85fbadf1a4f480f:benchmarks/schema.sql:generic-api-key:44
+a3efdf12a20e0644308c3932f85fbadf1a4f480f:benchmarks/schema.sql:generic-api-key:45
