@@ -31,7 +31,7 @@ To develop, install [uv](https://docs.astral.sh/uv/). Then:
 
 ```bash
 docker compose up -d --wait postgres   # demo schema and a least-privilege role (same as `make up`)
-uv run mcp-gatekeeper doctor           # connectivity, policy validity, role permissions
+docker compose run --rm gatekeeper doctor   # connectivity, policy and permissions of the agent role
 ```
 
 Add it to Claude Code (stdio; the server's identity and role come from your policy, not the model):
