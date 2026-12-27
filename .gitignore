@@ -10,3 +10,6 @@ traces/
 # C++ core build output
 cpp/build/
 
+
+# TypeScript client
+node_modules/
