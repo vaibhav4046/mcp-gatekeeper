@@ -13,7 +13,7 @@ The gatekeeper makes safety decisions. Today a change in those decisions can pas
 7. Helm chart on a local kind cluster, health checks, rollback drill.
 
 ## Non-goals
-Cloud deployment. A web interface. A change to any policy decision.
+Cloud deployment. A web interface. A change to any policy decision, except to fix a bug.
 
 ## Acceptance criteria
 - [x] A changed policy decision fails a test.

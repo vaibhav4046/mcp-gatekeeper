@@ -198,3 +198,25 @@ cpp-core at a650609 (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/
 
 The first security run failed: the CI scanner reported the three fake canary values in
 `benchmarks/schema.sql`. They are now listed in `.gitleaksignore`.
+
+## A changed decision or audit field fails a test
+
+Each change was made on purpose, tested, then removed.
+
+Command (one reason string changed in `policy.py`):
+```bash
+uv run pytest tests/test_characterisation.py
+```
+Output:
+```text
+1 failed in 3.20s
+```
+
+Command (one extra field added to each audit record in `audit.py`):
+```bash
+uv run pytest tests/test_snapshots.py
+```
+Output:
+```text
+7 failed, 2 passed in 2.49s
+```
