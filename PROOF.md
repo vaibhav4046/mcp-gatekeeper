@@ -220,3 +220,70 @@ Output:
 ```text
 7 failed, 2 passed in 2.49s
 ```
+
+# Proof: quality pass
+
+Run on 2026-12-27, Windows 11, PostgreSQL 16 in Docker, at commit fa22cac.
+The laptop ran other jobs at the same time. The data is simulated.
+
+## The one-command demo, from a fresh local clone
+
+Port 5432 was mapped to 8500 with an override file, because other work shared the laptop.
+
+Command:
+```bash
+docker compose run --rm --build demo
+```
+Last line of the output:
+```text
+account 1 = 900.00 (one committed write), account 2 = 1000.00 (unchanged), runaway inserts kept = 0
+```
+
+## Log lines in the demo (failing test first)
+
+Before the fix, the demo printed one log line for each decision. The telemetry step of the old
+demo script also promised a JSON log line, and the demo printed none.
+
+Command:
+```bash
+uv run pytest tests/test_demo.py
+```
+Output before the fix:
+```text
+2 failed in 17.03s
+```
+Output after the fix:
+```text
+2 passed in 15.87s
+```
+
+## All tests
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+2 failed, 183 passed, 3 skipped in 121.71s (0:02:01)
+```
+
+Both failures depend on the load of the laptop:
+
+- `test_sre_p99_overhead_over_100_sequential_queries` needs a p99 below 15 ms. It also failed in
+  the run before any change (`1 failed, 182 passed, 3 skipped`). In one rerun the p99 was 73.990 ms.
+  The test is not changed.
+- `test_injection_case[L05]` inserts 40,000 rows. It passed alone, and the file passed in a rerun
+  (`23 passed in 22.20s`). The likely cause is the 5 s statement timeout. This is not confirmed.
+
+## Commands of the demo script
+
+| Command | Result |
+|---|---|
+| `uv run python tests/test_injection.py` | `23 cases: 18 expected blocked, 5 known limits, 0 unexpected` |
+| `uv run mcp-gatekeeper verify-trace docs/sample-trace.jsonl` | `OK docs\sample-trace.jsonl: 6 entries, chain intact` |
+| The same command on a copy with one changed verdict | `TAMPERED`, `line 1: entry_hash mismatch (content was modified)` |
+| The demo with `GATEKEEPER_OTEL=console GATEKEEPER_LOG_FORMAT=json` | Spans, metrics and 38 JSON decision log lines |
+| `docker compose run --rm gatekeeper doctor` | All checks `PASS` for `gatekeeper_app` |
+
+This project has no web screen, so there is no axe check.
