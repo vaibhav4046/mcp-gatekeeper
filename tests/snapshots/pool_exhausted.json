@@ -1,0 +1,25 @@
+{
+ "audit": [
+  [
+   {
+    "agent": "default",
+    "event": "begin_session",
+    "role": "scoped_write",
+    "seq": 1,
+    "verdict": "OK"
+   },
+   {
+    "event": "close_session",
+    "prior_state": "ACTIVE",
+    "seq": 2,
+    "verdict": "ROLLED_BACK"
+   }
+  ]
+ ],
+ "results": [
+  {
+   "reason": "no free database connection; retry later",
+   "verdict": "POOL_EXHAUSTED"
+  }
+ ]
+}

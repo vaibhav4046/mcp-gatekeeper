@@ -1,0 +1,96 @@
+{
+ "audit": [
+  [
+   {
+    "agent": "default",
+    "event": "begin_session",
+    "role": "scoped_write",
+    "seq": 1,
+    "verdict": "OK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": null,
+    "reason": "",
+    "rowcount": 1,
+    "rule_id": null,
+    "seq": 2,
+    "session_state": "ACTIVE",
+    "sql": "SELECT id, balance, version FROM accounts WHERE id = 1",
+    "state": "unchanged",
+    "verdict": "OK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": 1,
+    "reason": "",
+    "rowcount": 1,
+    "rule_id": null,
+    "seq": 3,
+    "session_state": "ACTIVE",
+    "sql": "UPDATE accounts SET balance = balance - 10 WHERE id = 1",
+    "state": "changed",
+    "verdict": "OK"
+   },
+   {
+    "event": "commit_session",
+    "reason": "",
+    "role": null,
+    "rowcount": null,
+    "rule_id": null,
+    "seq": 4,
+    "session_state": "ACTIVE",
+    "verdict": "COMMITTED"
+   },
+   {
+    "event": "rollback_session",
+    "reason": "",
+    "role": null,
+    "rowcount": null,
+    "rule_id": null,
+    "seq": 5,
+    "session_state": "ACTIVE",
+    "verdict": "ROLLED_BACK"
+   },
+   {
+    "event": "close_session",
+    "prior_state": "ACTIVE",
+    "seq": 6,
+    "verdict": "ROLLED_BACK"
+   }
+  ]
+ ],
+ "results": [
+  {
+   "reason": "",
+   "role": "scoped_write",
+   "rowcount": 1,
+   "rows": [
+    {
+     "balance": "1000.00",
+     "id": 1,
+     "version": 1
+    }
+   ],
+   "session_state": "ACTIVE",
+   "verdict": "OK"
+  },
+  {
+   "reason": "",
+   "role": "scoped_write",
+   "rowcount": 1,
+   "session_state": "ACTIVE",
+   "verdict": "OK"
+  },
+  {
+   "reason": "",
+   "session_state": "ACTIVE",
+   "verdict": "COMMITTED"
+  },
+  {
+   "reason": "",
+   "session_state": "ACTIVE",
+   "verdict": "ROLLED_BACK"
+  }
+ ]
+}

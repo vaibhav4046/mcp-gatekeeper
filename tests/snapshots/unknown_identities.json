@@ -1,0 +1,17 @@
+{
+ "audit": [],
+ "results": [
+  {
+   "reason": "\"unknown agent 'nobody'\"",
+   "verdict": "UNKNOWN_AGENT"
+  },
+  {
+   "reason": "begin_session first",
+   "verdict": "UNKNOWN_SESSION"
+  },
+  {
+   "reason": "",
+   "verdict": "UNKNOWN_SESSION"
+  }
+ ]
+}

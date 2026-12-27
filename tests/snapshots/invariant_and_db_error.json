@@ -1,0 +1,72 @@
+{
+ "audit": [
+  [
+   {
+    "agent": "default",
+    "event": "begin_session",
+    "role": "scoped_write",
+    "seq": 1,
+    "verdict": "OK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": 1,
+    "reason": "invariant non_negative_balance failed after write; whole transaction rolled back",
+    "rowcount": null,
+    "rule_id": "non_negative_balance",
+    "seq": 2,
+    "session_state": "ABORTED",
+    "sql": "UPDATE accounts SET balance = -5 WHERE id = 3",
+    "state": "not_captured",
+    "verdict": "INVARIANT_VIOLATION"
+   },
+   {
+    "event": "rollback_session",
+    "reason": "",
+    "role": null,
+    "rowcount": null,
+    "rule_id": null,
+    "seq": 3,
+    "session_state": "ACTIVE",
+    "verdict": "ROLLED_BACK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": null,
+    "reason": "column \"balanse\" does not exist",
+    "rowcount": null,
+    "rule_id": "42703",
+    "seq": 4,
+    "session_state": "ACTIVE",
+    "sql": "SELECT balanse FROM accounts",
+    "state": "not_captured",
+    "verdict": "DB_ERROR"
+   },
+   {
+    "event": "close_session",
+    "prior_state": "ACTIVE",
+    "seq": 5,
+    "verdict": "ROLLED_BACK"
+   }
+  ]
+ ],
+ "results": [
+  {
+   "reason": "invariant non_negative_balance failed after write; whole transaction rolled back",
+   "rule_id": "non_negative_balance",
+   "session_state": "ABORTED",
+   "verdict": "INVARIANT_VIOLATION"
+  },
+  {
+   "reason": "",
+   "session_state": "ACTIVE",
+   "verdict": "ROLLED_BACK"
+  },
+  {
+   "reason": "column \"balanse\" does not exist",
+   "rule_id": "42703",
+   "session_state": "ACTIVE",
+   "verdict": "DB_ERROR"
+  }
+ ]
+}
