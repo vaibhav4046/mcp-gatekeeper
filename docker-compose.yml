@@ -17,6 +17,19 @@ services:
       timeout: 3s
       retries: 30
 
+  demo:
+    profiles: ["demo"]                   # `docker compose run --rm --build demo`
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://gatekeeper:gatekeeper@postgres:5432/gatekeeper  # owner: the demo reloads the schema
+    entrypoint: ["python", "/demo/examples/demo.py"]
+    volumes:
+      - ./examples:/demo/examples:ro
+      - ./benchmarks:/demo/benchmarks:ro
+
   gatekeeper:
     profiles: ["app"]                    # `docker compose --profile app up -d` to run the server too
     build: .

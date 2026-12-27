@@ -71,6 +71,8 @@ jobs:
         run: test "$(docker image inspect mcp-gatekeeper:ci --format '{{.Config.User}}')" = "10001"
       - name: CLI works in the image
         run: docker run --rm mcp-gatekeeper:ci --help
+      - name: The one-command demo from the README
+        run: docker compose run --rm --build demo
 
   typescript-client:
     runs-on: ubuntu-latest

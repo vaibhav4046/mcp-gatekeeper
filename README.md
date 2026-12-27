@@ -10,17 +10,28 @@ sqlglot AST policy, an optimistic-concurrency check, post-write invariants and a
 breaker, inside a savepoint-backed transaction. Every call lands in a hash-chained, optionally
 HMAC-signed JSONL trace. There are no LLM calls anywhere in the path.
 
-![demo](docs/demo.svg)
+![Terminal output of the demo. The gatekeeper blocks a destructive DELETE and a UNION on the secrets table, refuses a stale write, rolls back a failed unit and halts a runaway loop.](docs/demo.svg)
 
-*`make demo`: an agent talking to the gatekeeper over MCP (terminal capture rendered by `examples/demo.py`).*
+*The demo: an agent talks to the gatekeeper over MCP. The image is a terminal capture from `examples/demo.py`.*
 
-## Quickstart (under a minute with Docker and uv installed)
+## Run the demo with one command
+
+You need Docker. The command builds the image, starts PostgreSQL 16 and runs the demo. It works in
+bash and in PowerShell. It uses port 5432.
 
 ```bash
-git clone https://github.com/vaibhav4046/mcp-gatekeeper && cd mcp-gatekeeper
-make up                       # PostgreSQL 16 with demo schema and a least-privilege role
-uv run mcp-gatekeeper doctor  # connectivity, policy validity, role permissions
-make demo
+git clone https://github.com/vaibhav4046/mcp-gatekeeper
+cd mcp-gatekeeper
+docker compose run --rm --build demo
+```
+
+Stop the database with `docker compose down -v`.
+
+To develop, install [uv](https://docs.astral.sh/uv/). Then:
+
+```bash
+docker compose up -d --wait postgres   # demo schema and a least-privilege role (same as `make up`)
+uv run mcp-gatekeeper doctor           # connectivity, policy validity, role permissions
 ```
 
 Add it to Claude Code (stdio; the server's identity and role come from your policy, not the model):
@@ -97,21 +108,24 @@ then run `make benchmark`. It runs both unprotected and protected like the exist
 
 ## Design
 
+```mermaid
+flowchart TD
+  A["execute_sql(session, sql, expected_version)"] --> S{"Session halted<br/>or aborted?"}
+  S -- yes --> R0["Refuse"]
+  S -- no --> P{"Role allowlist<br/>on the sqlglot AST"}
+  P -- fails --> R1["POLICY_BLOCKED<br/>counts toward the breaker"]
+  P -- passes --> B{"Over the write cap<br/>of this session?"}
+  B -- yes --> R2["SESSION_HALTED<br/>rollback and compensation"]
+  B -- no --> V{"SAVEPOINT, lock the rows,<br/>check row cap and version"}
+  V -- "stale version" --> R3["CONCURRENT_MODIFICATION_CONFLICT"]
+  V -- passes --> X["Execute, version = version + 1"]
+  X -- "database error" --> R4["ROLLBACK TO SAVEPOINT<br/>the step is marked failed"]
+  X -- "rows changed" --> I{"Change limits<br/>and invariants"}
+  I -- broken --> R5["POLICY_BLOCKED or<br/>INVARIANT_VIOLATION"]
+  I -- hold --> C["RELEASE SAVEPOINT<br/>record undo entries"]
 ```
-agent ──MCP──> execute_sql(session, sql, expected_version)
-                 │
-                 ├─ session HALTED or ABORTED? ───────────────> refuse
-                 ├─ policy.py  role allowlist on the sqlglot AST ─> POLICY_BLOCKED (counts toward breaker)
-                 ├─ breaker.py write #21 in this session? ───────> SESSION_HALTED, rollback + compensation
-                 ├─ SAVEPOINT
-                 ├─ verifier.py lock rows FOR UPDATE, before-images,
-                 │              row cap, expected_version ─────────> CONCURRENT_MODIFICATION_CONFLICT
-                 ├─ execute (rewritten: version = version + 1)
-                 │      └─ DB error ──> ROLLBACK TO SAVEPOINT, step marked failed
-                 ├─ change limits, invariants (before RELEASE) ────> POLICY_BLOCKED / INVARIANT_VIOLATION
-                 ├─ RELEASE SAVEPOINT, record undo entries
-                 └─ audit.py hash-chained JSONL: sql, verdict, latency, pre/post state hash
-```
+
+The diagram shows one statement. Each result, allowed or refused, goes to the hash-chained trace.
 
 - **Roles** in `policies.yaml`: `read_only`, `scoped_write` (allowlisted tables and columns,
   non-tautological WHERE, row cap) and opt-in `admin`. The identity comes from whoever starts the
