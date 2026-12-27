@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -109,7 +111,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--svg")
     args = ap.parse_args()
-    setup_telemetry()  # exports only when OTEL_EXPORTER_OTLP_ENDPOINT or GATEKEEPER_OTEL=console is set
+    # Telemetry exports only when OTEL_EXPORTER_OTLP_ENDPOINT or GATEKEEPER_OTEL=console is set.
+    if setup_telemetry() or os.environ.get("GATEKEEPER_LOG_FORMAT"):
+        server.configure_logging()  # the same log lines as `mcp-gatekeeper serve`
+    else:
+        logging.getLogger().setLevel(logging.ERROR)  # the MCP SDK logs every call at INFO
     if sys.platform == "win32":  # psycopg's async driver needs a selector event loop
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(main(args.svg))
