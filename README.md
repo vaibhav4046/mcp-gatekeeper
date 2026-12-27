@@ -131,7 +131,7 @@ in-process at the median, checked against it on a differential corpus).
 
 ## Limitations
 
-The full list (13 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
+The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
 
 - Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
   account is allowed unless a change limit or invariant covers it.
@@ -140,6 +140,55 @@ The full list (13 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitatio
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
+
+## Security fixes, 2026-12-27
+
+Versions before this date have these bugs. Each has a regression test in `tests/test_bypasses.py`.
+
+| Bug | Effect with the default policy |
+|---|---|
+| A CTE with the name of a restricted table hid it from the table checks | Any agent could read `system_secrets` through the gatekeeper |
+| A subquery alias equal to the target table removed it from the invariant check | A balance could go negative |
+| Role column allowlists could be passed with aliases and related forms | None: the default roles read every column |
+| Changing the primary key skipped the change limit (`admin`) | An `admin` agent could set any balance |
+
+The least-privilege database role in `docker/init/01-roles.sql` still refused the restricted tables.
+Keep it: it is the second layer.
+
+## Prompt-injection test set
+
+`make injection` sends the SQL of a hijacked agent through the gatekeeper and prints one line per
+case, mapped to the OWASP Top 10 for LLM Applications. Current output ends with
+`23 cases: 18 expected blocked, 5 known limits, 0 unexpected`. The five limits are real harm the
+proxy does not stop. See [ARCHITECTURE.md](ARCHITECTURE.md#owasp-top-10-for-llm-applications-2025).
+
+## TypeScript client
+
+[`clients/typescript`](clients/typescript/src/client.ts) runs one unit of work as one session: commit
+on success, roll back on any refusal, retry after a version conflict.
+
+```ts
+const gatekeeper = await GatekeeperClient.connect({ command: "uv", args: ["run", "mcp-gatekeeper", "serve"] });
+await gatekeeper.transaction(async (execute) => {
+  const [row] = (await execute("SELECT version FROM accounts WHERE id = 3")).rows!;
+  await execute("UPDATE accounts SET balance = balance - 10 WHERE id = 3", Number(row!.version));
+});
+```
+
+## Telemetry
+
+Each decision makes a span, increments `gatekeeper.decisions` and records `gatekeeper.duration`,
+with the operation, verdict and rule. The span nests inside the MCP SDK's request span. SQL text is
+never recorded. Install the `otel` extra, then set `OTEL_EXPORTER_OTLP_ENDPOINT`, or
+`GATEKEEPER_OTEL=console` to print to stderr. `GATEKEEPER_LOG_FORMAT=json` writes JSON logs with the
+trace id.
+
+## Kubernetes and rollback drill
+
+`make drill` needs Docker, kind, Helm and kubectl. It creates a local cluster, installs the
+[chart](deploy/helm/mcp-gatekeeper), pushes an upgrade with a broken database URL, proves that the
+old pod still serves, rolls back, checks again and deletes the cluster. The chart runs one replica,
+because a session is an open transaction in memory.
 
 ## MCP tools and CLI
 
@@ -155,7 +204,9 @@ doctor | benchmark`. Signatures, flags and environment variables:
 make up            # Postgres 16 (healthchecked) + least-privilege role
 make lint          # ruff check + ruff format --check
 make typecheck     # mypy --strict on src, tests, benchmarks, examples
-make test          # 89 unit + MCP protocol tests
+make test          # every test except the personas
+make injection     # prompt-injection report
+make drill         # Kubernetes rollback drill on a local kind cluster
 make test-personas # 10 persona end-to-end tests: developer, auditor, SRE, fleet, adversary
 make benchmark     # 50 scenarios; writes benchmarks/results.{json,md}; --check fails on regressions
 make verify-all    # all of the above + verify-trace on a freshly generated trace

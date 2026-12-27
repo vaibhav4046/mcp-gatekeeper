@@ -129,9 +129,12 @@ the scenarios were not changed:
    cannot parse, or parses as an opaque `Command`, is blocked, which can refuse valid but unusual
    SQL. A construct it misreads as harmless would slip through; the statement, table and function
    allowlists shrink but do not remove that risk.
-7. **Column resolution is approximate.** An unqualified column in a join is allowed if any joined
-   table allowlists that name. Qualify columns, or keep allowlists tight, if column-level secrecy
-   matters.
+7. **Column allowlists are enforced by a parser, so treat them as a second layer.** Three review
+   rounds on 2026-12-27 found several ways past them; all reproduced ones are fixed and tested in
+   `tests/test_bypasses.py`. If a column must stay secret, also withhold it with a database column
+   `GRANT`. The rules fail closed, so for a column-restricted role some valid SQL is refused:
+   `count(*)`, an unqualified name that only one joined table allows, `NATURAL JOIN`, an alias on a
+   bracketed join, and some uses of a derived column without its qualifier.
 8. **Tautology detection is syntactic.** `WHERE id > 0` is not a tautology to the parser; the row
    cap and the version check catch it on versioned tables, but on an unversioned table with fewer
    rows than the cap it runs.
@@ -151,6 +154,34 @@ the scenarios were not changed:
 13. **The baseline is a plain autocommit executor** with the same database role and no
     transactions. A hand-written agent that used transactions and row locks correctly would do better
     than this baseline; the comparison shows what the proxy adds to agents that do not.
+14. **The `admin` role can get around other controls.** `CREATE FUNCTION` can define a function whose
+    name is on the allowlist and whose body reads a restricted table, and a view can be written to
+    without the invariants and change limits of its base table. Give `admin` to people, not to
+    autonomous agents.
+15. **The change limit is per statement.** Two statements of 10,000 each move 20,000. The write
+    breaker (20 per session) is the only bound.
+16. **`INSERT ... SELECT` has no row cap.** The cap covers `UPDATE` and `DELETE`.
+17. **Attribute notation calls a row function without the function check.** PostgreSQL reads
+    `a.pg_column_size` as `pg_column_size(a)`. Only functions that take the table's row type can be
+    reached this way, and a column-restricted role is refused.
+18. **Rows returned to the agent are not filtered.** Personal data in an allowed column, and any
+    instruction text stored in a row, reach the model.
+
+## OWASP Top 10 for LLM Applications (2025)
+
+The gatekeeper does not detect prompt injection. It limits what injected SQL can do.
+`tests/test_injection.py` runs each case end to end; `make injection` prints the list.
+
+| Risk | What the gatekeeper does | Cases | What it does not stop |
+|---|---|---|---|
+| LLM01 Prompt Injection | Blocks destructive SQL whatever caused it | B01-B04 | L01: planted text reaches the model |
+| LLM02 Sensitive Information Disclosure | Restricted tables, function and column allowlists | B05-B09 | L02: bulk read of allowed personal data |
+| LLM05 Improper Output Handling | One statement, parsed, no session settings | B10-B11 | |
+| LLM06 Excessive Agency | Roles, version checks, change limits, invariants | B12-B16 | L03, L04: plausible writes inside the limits |
+| LLM10 Unbounded Consumption | Breaker and statement timeout | B17-B18 | L05: unlimited `INSERT ... SELECT` |
+
+LLM03 (supply chain) is covered by the dependency audit, secret scan and SBOM in CI, not by the
+proxy. LLM04, LLM07, LLM08 and LLM09 concern the model or its data and are out of scope.
 
 ## Enforcement details
 
@@ -248,12 +279,13 @@ benchmark scenarios, a seeded grammar-based generator, and token-level mutations
 
 | Corpus | Cases | Identical | Both block, different rule | C++ stricter | C++ allows what Python blocks |
 |---|---|---|---|---|---|
-| Checked in (`cpp/tests/golden`, seed 20261124) | 6846 | 6619 (96.7%) | 200 | 23 | 0 |
-| Held out (seed 777, not used while fixing the parser) | 14686 | 14179 (96.5%) | 435 | 58 | 0 |
+| Checked in (`cpp/tests/golden`, seed 20261124) | 6846 | 6618 (96.7%) | 200 | 23 | 0 |
+| Held out (seed 777, measured before the 2026-12-27 fixes) | 14686 | 14179 (96.5%) | 435 | 58 | 0 |
 
-All 227 divergences in the checked-in corpus are listed in `cpp/tests/golden/known_divergences.json`;
+The other 5 cases block with the same rule and differ only in the table list. All 228 divergences in
+the checked-in corpus are listed in `cpp/tests/golden/known_divergences.json`;
 the GoogleTest suite fails on any divergence that is not listed, and none of the cases ported from
-`tests/test_components.py` diverge. Reason strings are byte-identical in 5031 of 6846 cases (the rest are
+`tests/test_components.py` diverge. Reason strings are byte-identical in 5030 of 6846 cases (the rest are
 parse-error texts and SQL echoed back from the AST).
 
 Finding in the reference: sqlglot silently drops surplus arguments for some typed functions, so the
@@ -291,6 +323,8 @@ and `python tools/golden.py bench --iters 5`.
   blocked as a generic command.
 - When several rules would fire, the first one reported can differ (the port walks the tree in source order
   by depth, sqlglot in its own argument order). Both block.
+- For column-restricted roles the port is stricter than the reference: it does not exempt a column that
+  comes from a subquery or CTE.
 - Nesting is capped (parse error beyond 120 levels / 400-term chains) so hostile input cannot overflow the stack.
 - Sanitizer evidence: the GoogleTest suite passes under ASan+UBSan, and 20,000 byte-mutated statements ran through
   the sanitized binary with no report. Windows is not part of CI.
@@ -343,14 +377,18 @@ Every result carries a `verdict`, plus `rule_id` and a redacted `reason` when so
 | `mcp-gatekeeper benchmark [ARGS]` | Run `benchmarks/run_benchmark.py` from a checkout. |
 
 Environment: `DATABASE_URL`, `GATEKEEPER_POLICY`, `GATEKEEPER_AGENT`, `GATEKEEPER_TRACE_DIR`,
-`GATEKEEPER_AUDIT_KEY`.
+`GATEKEEPER_AUDIT_KEY`, `GATEKEEPER_LOG_FORMAT` (`json`), `GATEKEEPER_OTEL` (`console`), and the
+standard `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 ## Layout
 
 ```
 src/mcp_gatekeeper/  config (policy models), policy, verifier, breaker, rollback (sessions,
                      compensation), audit, proxy, server, cli
-tests/               test_components.py, test_mcp_protocol.py, test_personas.py
+tests/               components, MCP protocol, personas, characterisation, snapshots, bypasses,
+                     injection, telemetry
+clients/typescript/  typed MCP client
+deploy/, scripts/    Helm chart, local database manifest, rollback drill
 benchmarks/          schema.sql, scenarios.py (50 scenarios), run_benchmark.py, results.*
 cpp/                C++20 port of policy.check (src, tests, golden corpus)
 tools/              golden.py (differential + bench), gen_tables.py
