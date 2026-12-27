@@ -1,0 +1,65 @@
+name: security
+
+on:
+  push:
+    branches: [main, "gap-proof-**"]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan the full history
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact -v /repo
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Python audit
+        run: |
+          uv export --locked --all-extras --no-emit-project --format requirements-txt > requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --disable-pip
+      - name: npm audit
+        working-directory: clients/typescript
+        run: |
+          npm ci
+          npm audit --audit-level=low
+      - name: Software bill of materials (CycloneDX)
+        run: |
+          uv export --locked --all-extras --no-dev --format cyclonedx1.5 --preview-features sbom-export > sbom-python.cdx.json
+          (cd clients/typescript && npm sbom --sbom-format cyclonedx) > sbom-typescript.cdx.json
+          jq -r '"\(input_filename): \(.components | length) components"' sbom-*.cdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom-*.cdx.json
+
+  code:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, c-cpp, actions]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4

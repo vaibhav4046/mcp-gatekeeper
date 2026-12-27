@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "gap-proof-**"]
   pull_request:
 
 jobs:
@@ -43,8 +43,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: uv sync --locked
-      - name: Unit + MCP protocol tests
+      - name: All tests except personas
         run: make test
+      - name: Prompt-injection report
+        run: make injection
       - name: Persona E2E tests
         run: make test-personas
       - name: Benchmark (50 scenarios, unprotected vs protected)
@@ -69,3 +71,51 @@ jobs:
         run: test "$(docker image inspect mcp-gatekeeper:ci --format '{{.Config.User}}')" = "10001"
       - name: CLI works in the image
         run: docker run --rm mcp-gatekeeper:ci --help
+
+  typescript-client:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gatekeeper
+          POSTGRES_PASSWORD: gatekeeper
+          POSTGRES_DB: gatekeeper
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gatekeeper -d gatekeeper"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgresql://gatekeeper:gatekeeper@localhost:5432/gatekeeper
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: uv sync --locked
+      - name: Load the demo schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f benchmarks/schema.sql
+      - name: Type check and test, including a real session
+        working-directory: clients/typescript
+        run: |
+          npm ci
+          npm run typecheck
+          GATEKEEPER_E2E=1 npm test
+
+  rollback-drill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+      - name: Lint the chart
+        run: helm lint deploy/helm/mcp-gatekeeper
+      - name: Install, break, roll back on a kind cluster
+        run: make drill
