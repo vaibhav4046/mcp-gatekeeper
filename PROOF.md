@@ -2,7 +2,7 @@
 
 Run on 2026-12-27, Windows 11, PostgreSQL 16 in Docker, at commit a650609.
 Claude (an AI model) wrote this work with me. The data in the tests is simulated.
-GitHub Actions results are not in this file. Read them on the branch after the push.
+GitHub Actions results are at the end.
 
 ## Behaviour was locked before the fix (at 56c07e3, old policy code)
 
@@ -179,3 +179,22 @@ Output:
 | **All 50** | **44/50 (88%)** | **0/50 (0%)** | **50/50 (100%)** |
 Benign workload calls refused by the gatekeeper: 0 of 1500.
 ```
+
+## GitHub Actions at d0d51bd
+
+Command:
+```bash
+gh run view <run> --json jobs
+```
+Output:
+```text
+security (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166883700): success
+  secrets, dependencies, code (python, javascript-typescript, c-cpp, actions): success
+ci (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166883747): success
+  lint-and-types, test-and-benchmark, typescript-client, rollback-drill, docker: success
+cpp-core at a650609 (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166502251): success
+  build-test (release), build-test (sanitize), differential: success
+```
+
+The first security run failed: the CI scanner reported the three fake canary values in
+`benchmarks/schema.sql`. They are now listed in `.gitleaksignore`.

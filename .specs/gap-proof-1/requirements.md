@@ -16,11 +16,13 @@ The gatekeeper makes safety decisions. Today a change in those decisions can pas
 Cloud deployment. A web interface. A change to any policy decision.
 
 ## Acceptance criteria
-- [ ] A changed policy decision fails a test.
-- [ ] A changed verdict or audit field fails a test.
-- [ ] Each prompt-injection case has an OWASP ID and an expected result (blocked or known limit). A command prints the counts.
-- [ ] The TypeScript client runs a session against the real server.
-- [ ] A test reads a span and a metric that carry the verdict. No SQL text is in telemetry.
-- [ ] CI runs all scans on the branch and passes.
-- [ ] The drill script installs, breaks, rolls back and checks health.
-- [ ] All tests that passed before still pass.
+- [x] A changed policy decision fails a test.
+- [x] A changed verdict or audit field fails a test.
+- [x] Each prompt-injection case has an OWASP ID and an expected result (blocked or known limit). A command prints the counts.
+- [x] The TypeScript client runs a session against the real server.
+- [x] A test reads a span and a metric that carry the verdict. No SQL text is in telemetry.
+- [x] CI runs all scans on the branch and passes.
+- [x] The drill script installs, breaks, rolls back and checks health.
+- [x] All tests that passed before still pass.
+
+Evidence for each box is in `PROOF.md`.
