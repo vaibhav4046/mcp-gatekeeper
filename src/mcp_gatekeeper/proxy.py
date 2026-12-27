@@ -34,6 +34,7 @@ from .audit import AuditLog, Redactor
 from .breaker import CircuitBreaker
 from .config import Settings
 from .rollback import Session, SessionState, UndoEntry, compensate
+from .telemetry import observed
 from .verifier import Check, VerifyResult, verify_write
 
 log = logging.getLogger("mcp_gatekeeper")
@@ -138,6 +139,7 @@ class Gatekeeper:
         self._pks = {r[0]: r[1] for r in pks}
 
     # ------------------------------------------------------------------ sessions
+    @observed("begin_session")
     async def begin_session(self, agent: str | None = None) -> Result:
         try:
             role_name, role = self.p.role_for(agent or self.s.agent)
@@ -214,6 +216,7 @@ class Gatekeeper:
         sess.last_used = time.monotonic()
         return sess
 
+    @observed("commit_session")
     async def commit_session(self, session_id: str) -> Result:
         t0 = time.perf_counter()
         sess = self._get(session_id)
@@ -259,6 +262,7 @@ class Gatekeeper:
             await self.refresh_schema()
         return res
 
+    @observed("rollback_session")
     async def rollback_session(self, session_id: str) -> Result:
         t0 = time.perf_counter()
         sess = self._get(session_id)
@@ -290,6 +294,7 @@ class Gatekeeper:
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
     # ------------------------------------------------------------------ execute
+    @observed("execute_sql")
     async def execute_sql(self, session_id: str, sql_text: str, expected_version: int | None = None) -> Result:
         t0 = time.perf_counter()
         sess = self._get(session_id)
