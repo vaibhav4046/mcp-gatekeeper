@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from mcp.client import Client
 from rich.console import Console
 
 from mcp_gatekeeper import Settings, server
+from mcp_gatekeeper.telemetry import setup as setup_telemetry
 
 ROOT = Path(__file__).resolve().parents[1]
 console = Console(record=True, width=100)
@@ -106,4 +108,8 @@ async def main(svg: str | None) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--svg")
-    asyncio.run(main(ap.parse_args().svg))
+    args = ap.parse_args()
+    setup_telemetry()  # exports only when OTEL_EXPORTER_OTLP_ENDPOINT or GATEKEEPER_OTEL=console is set
+    if sys.platform == "win32":  # psycopg's async driver needs a selector event loop
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    asyncio.run(main(args.svg))
