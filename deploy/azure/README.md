@@ -139,9 +139,9 @@ A stopped database starts again by itself after 7 days.
   run on Azure. If Azure puts such a function in the database, the app does not start and names it.
 - One replica. Sessions live in memory, so a restart or scale to zero ends them.
 - One token stands for one agent. Run a second deployment for a second agent.
-- No rate limit. Use `allowedIps` to allow only your own address:
-  `-p allowedIps='["203.0.113.7/32"]'`.
+- The request limit (1,200 a minute) counts only requests with the token. Use `allowedIps` to
+  allow only your own address: `-p allowedIps='["203.0.113.7/32"]'`.
 - The database accepts connections from inside Azure (not only from this app). A private network
   would be tighter, but adds a load balancer and public IP charges.
-- A very large `SELECT` is read into memory before it is cut to 200 rows.
+- A `SELECT` returns at most 200 rows. The limit counts rows, not bytes.
 - Trace lines sent to Log Analytics contain the SQL text, with secrets and emails redacted.

@@ -79,15 +79,15 @@ database credentials or audit key.
 | **Spoofing** | Agent claims a more powerful identity | `begin_session` takes no identity; the operator fixes it with `--agent`. Session ids are random UUID4 tokens. |
 | **Tampering** | Destructive DDL, mass writes, lost updates, partial units of work, broken business rules, edited traces | DDL/GRANT/REVOKE blocked; WHERE required, tautologies blocked, row caps; optimistic versions; commit refused after a failed step; invariants and change limits; compensation on trip; hash-chained + HMAC traces |
 | **Repudiation** | "The agent never ran that" | Every call, verdict, latency and pre/post state hash in the trace; `verify-trace` |
-| **Information disclosure** | Reading `system_secrets`, `audit_logs`, catalogs, server files; secrets echoed in errors | Restricted tables/schemas on every table node; function allowlist (blocks `pg_read_file`, `query_to_xml`, `dblink`, ...); column allowlists; least-privilege DB role; redaction in errors, traces, logs |
-| **Denial of service** | Long queries, lock hogging, retry storms, write floods, abandoned sessions | `statement_timeout` 5 s, `lock_timeout` 2 s; breaker; idle reaper returns connections; pool timeout returns `POOL_EXHAUSTED` |
+| **Information disclosure** | Reading `system_secrets`, `audit_logs`, catalogs, server files; secrets echoed in errors | Restricted tables/schemas on every table node; function allowlist (blocks `pg_read_file`, `query_to_xml`, `dblink`, ...); column allowlists; casts to `reg*` types and `U&"..."` names refused; least-privilege DB role; redaction in errors, traces, logs |
+| **Denial of service** | Long queries, lock hogging, retry storms, write floods, abandoned sessions | `statement_timeout` 5 s, `lock_timeout` 2 s; breaker; idle reaper returns connections; pool timeout returns `POOL_EXHAUSTED`; a `SELECT` is read through a database cursor, 200 rows at most; over HTTP, 1,200 requests a minute |
 | **Elevation of privilege** | `read_only` agent writing; `SET`, `COPY`, `DO`, `SET TRANSACTION READ WRITE`, nested writes in CTEs, upserts, version tampering | Role checks on the AST plus `READ ONLY` transactions; statement allowlist; nested statements blocked; `ON CONFLICT DO UPDATE` blocked; version column managed by the proxy |
 
 Over HTTP every request needs a bearer token, and start-up fails on an over-privileged database role.
 
 Out of scope: a compromised gatekeeper host, a database role that bypasses the proxy, TLS in front
 of the HTTP port (the platform or a reverse proxy provides it), a stolen token, and denial of
-service against the proxy process (there is no rate limit).
+service beyond the request limit (it counts only requests that carry the token).
 
 ## Measured results
 
@@ -163,7 +163,8 @@ the scenarios were not changed:
     autonomous agents.
 15. **The change limit is per statement.** Two statements of 10,000 each move 20,000. The write
     breaker (20 per session) is the only bound.
-16. **`INSERT ... SELECT` has no row cap.** The cap covers `UPDATE` and `DELETE`.
+16. **`INSERT ... SELECT` has no row cap.** The cap covers `UPDATE` and `DELETE`. With `RETURNING`,
+    all returned rows are loaded into memory before the cut to 200.
 17. **Attribute notation calls a row function without the function check.** PostgreSQL reads
     `a.pg_column_size` as `pg_column_size(a)`. Only functions that take the table's row type can be
     reached this way, and a column-restricted role is refused.
@@ -176,6 +177,12 @@ the scenarios were not changed:
     `SECURITY DEFINER` function that the role can execute, also a harmless one.
 21. **The result of a cancelled `COMMIT` is unknown.** The gatekeeper refuses the next commit. A
     later breaker trip does not undo rows that the cancelled `COMMIT` saved.
+22. **One token is one identity.** All HTTP callers share the agent, the role and the request limit.
+    Per-user tokens need a design (issue, rotate, revoke) that this project does not have.
+23. **The Azure database firewall admits any Azure service.** The template uses Azure's `0.0.0.0`
+    rule. A private network is tighter, but adds cost. The protections are verified TLS, a random
+    password and the least-privilege role.
+24. **The `SELECT` bound counts rows, not bytes.** One very large value is still loaded in full.
 
 ## OWASP Top 10 for LLM Applications (2025)
 
