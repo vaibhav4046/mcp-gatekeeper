@@ -120,7 +120,9 @@ def k6_run(out: Path, token: str, mode: str, accounts: int) -> dict[str, Any]:
 
 
 def result(name: str, accounts: int, m: dict[str, Any]) -> dict[str, Any]:
-    failed = m.get("gk_unexpected_verdict", {}).get("passes", 0)  # k6 calls a true value of a Rate a "pass"
+    conflicts = m.get("gk_version_conflicts", {}).get("count", 0)
+    # Counted from what did finish: an HTTP or tool error stops the script before it can count itself.
+    failed = m["iterations"]["count"] - m["gk_transactions"]["count"] - conflicts
     return {
         "name": name,
         "accounts": accounts,
@@ -130,7 +132,7 @@ def result(name: str, accounts: int, m: dict[str, Any]) -> dict[str, Any]:
         "transactions": m["gk_transactions"]["count"],
         "transactions_per_s": round(m["gk_transactions"]["rate"], 2),
         "failed": failed,
-        "version_conflicts": m.get("gk_version_conflicts", {}).get("count", 0),
+        "version_conflicts": conflicts,
     }
 
 
