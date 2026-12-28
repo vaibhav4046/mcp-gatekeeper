@@ -169,6 +169,13 @@ the scenarios were not changed:
     reached this way, and a column-restricted role is refused.
 18. **Rows returned to the agent are not filtered.** Personal data in an allowed column, and any
     instruction text stored in a row, reach the model.
+19. **The role check runs one time, at start, and only over HTTP.** It does not see a later grant.
+    For stdio, run `mcp-gatekeeper doctor --strict`.
+20. **The role check is a list, not a proof.** It does not see grants on partitions or inheritance
+    children of a restricted table, or built-in roles outside its list. It reports each
+    `SECURITY DEFINER` function that the role can execute, also a harmless one.
+21. **The result of a cancelled `COMMIT` is unknown.** The gatekeeper refuses the next commit. A
+    later breaker trip does not undo rows that the cancelled `COMMIT` saved.
 
 ## OWASP Top 10 for LLM Applications (2025)
 

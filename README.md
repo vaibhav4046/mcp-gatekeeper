@@ -57,8 +57,10 @@ docker compose --profile app up -d        # listens on 127.0.0.1:8000 only
 ```
 
 Point the client at `http://localhost:8000/mcp` with that header. The server will not start over
-HTTP without a token of at least 32 characters, or with a database role that is too powerful
-(superuser, table owner, access to restricted tables and so on). The token stands for one agent:
+HTTP without a token of at least 32 characters, or with a database role that is too powerful. It
+checks the login role and every role that it can `SET ROLE` to: role attributes, `CREATE` on the
+schema or database, ownership, `SECURITY DEFINER` functions, restricted tables and views that read
+them. The token stands for one agent:
 use one server per agent. It does not do TLS itself; put TLS in front of it on any network.
 
 | Variable | Meaning |
@@ -173,13 +175,15 @@ in-process at the median, checked against it on a differential corpus).
 
 ## Limitations
 
-The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
+The full list (21 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
 
 - Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
   account is allowed unless a change limit or invariant covers it.
 - Compensation reverses this session's committed rows, but anything that read them in between
   already saw them. Emails, HTTP calls and other side effects are never rolled back.
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
+- The role check runs one time, at start, and only over HTTP. For stdio, run `doctor --strict`.
+- The result of a cancelled `COMMIT` is unknown. Check the data before you redo the work.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
 
@@ -199,6 +203,22 @@ verified TLS to PostgreSQL and trace lines logged. The database and k6 ran unres
 4-CPU Xeon 2.1 GHz virtual machine. This is **not** an Azure measurement, and no network distance is
 in it. The write run also had 104 version conflicts, which are correct refusals when two users pick
 the same row. Script: [`load/gatekeeper.k6.js`](load/gatekeeper.k6.js).
+
+## Review fixes, 2026-12-28
+
+Found by a code review before the merge. Each has a regression test against a real PostgreSQL,
+except the two Azure file rows, which test the text of the files.
+
+| Bug | Effect before the fix | Test |
+|---|---|---|
+| A cancelled call left its transaction usable | `commit` reported `COMMITTED`; a write that broke an invariant could be saved | `tests/test_cancel.py` |
+| `NOINHERIT` memberships were not checked | A role could `SET ROLE` to read restricted tables and still pass the start-up check | `tests/test_role_reach.py` |
+| No check of database `CREATE`, `SECURITY DEFINER` functions, views or other ownership | An over-powered role passed | `tests/test_role_reach.py` |
+| The start-up check and the pool used different connection options | The checked role was not always the role in use | `tests/test_role_reach.py` |
+| A lost connection made `rollback` raise | The pool slot stayed taken | `tests/test_pool.py` |
+| Start-up errors printed libpq messages | Part of the database password could reach the log | `tests/test_secret_leak.py` |
+| The GitHub environment was not limited to `main` (a set-up step) | Any branch could deploy | `tests/test_azure_files.py` |
+| `azure/login` used a tag that can move | A changed tag could run with the deploy token | `tests/test_azure_files.py` |
 
 ## Security fixes, 2026-12-28
 
