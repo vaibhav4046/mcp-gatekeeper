@@ -14,6 +14,7 @@ import logging
 import string
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 import sqlglot
 from sqlglot import exp
@@ -163,7 +164,7 @@ def _has_unicode_identifier(sql: str) -> bool:
     tokens = sqlglot.Dialect.get_or_raise("postgres").tokenize(sql)
     return any(
         u.text in ("u", "U") and amp.text == "&" and u.end + 1 == amp.start and sql[amp.end + 1 : amp.end + 2] == '"'
-        for u, amp in zip(tokens, tokens[1:], strict=False)
+        for u, amp in pairwise(tokens)
     )
 
 
