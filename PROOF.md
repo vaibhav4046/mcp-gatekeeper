@@ -334,11 +334,11 @@ The kind drill and `shellcheck` were not run.
 ## Bounds and bypasses (2026-12-28)
 
 Windows 11, Python 3.11, PostgreSQL 16 in Docker Desktop, code at `69f1491`. Claude (an AI model)
-wrote this work. Each test failed before its fix. Docs-only commits follow this one.
+wrote this work. Each test failed before its fix. Later commits change only documents and one loop style.
 
 ```text
 $ uv run pytest -q
-301 passed, 3 skipped          (248 passed, 3 skipped before)
+301 passed, 3 skipped          (248 passed, 3 skipped before; see the unstable test below)
 $ ctest --test-dir cpp/build
 100% tests passed out of 10
 $ uv run python tools/golden.py diff --cli cpp/build/gatekeeper-cpp.exe --show 0
@@ -363,4 +363,5 @@ p50 1.0 to 1.1 ms; database cursor p50 4.0 to 4.8 ms.
 
 **One test that is not stable here:** `test_sre_p99_overhead_over_100_sequential_queries` (limit
 15 ms) failed in some runs on this machine, with p99 from 17 to 413 ms. The untouched base code
-failed the same way (20.7, 80.8 and 31.3 ms). The final full run passed.
+failed the same way (20.7, 80.8 and 31.3 ms). Of the last two full runs, one passed all 301 and one
+had this failure only.
