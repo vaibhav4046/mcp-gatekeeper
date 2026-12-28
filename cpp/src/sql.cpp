@@ -1022,8 +1022,9 @@ private:
             if (++chain > kMaxTreeDepth) fail("postfix chain too long");
             if (op("::")) {
                 next();
-                skip_type();
+                const std::string type = skip_type();
                 Node c = make(K::Func, "cast");
+                c.schema = type;
                 c.kids.push_back(std::move(e));
                 e = std::move(c);
             } else if (op("[")) {
@@ -1042,8 +1043,11 @@ private:
         return e;
     }
 
-    void skip_type() {
+    // the type's own name, lower case, without the "_" of an array type: the policy refuses the reg* ones
+    std::string skip_type() {
         auto parts = name_parts();
+        std::string type = lower(parts.back().text);
+        type.erase(0, std::min(type.find_first_not_of('_'), type.size()));
         const std::string base = upper(parts.back().text);
         if (parts.size() == 1 && !parts[0].quoted) {
             if (base == "DOUBLE") expect_word("PRECISION");
@@ -1059,6 +1063,7 @@ private:
         }
         if ((word("WITH") || word("WITHOUT")) && word("TIME", 1) && word("ZONE", 2)) { next(); next(); next(); }
         while (op("[")) { next(); if (cur().type == T::Number) next(); expect_op("]"); }
+        return type;
     }
 
     static const char* niladic(const std::string& lowered) {
@@ -1089,9 +1094,10 @@ private:
             next(); next();
             Node e = expression();
             expect_word("AS");
-            skip_type();
+            const std::string type = skip_type();
             expect_op(")");
             Node c = make(K::Func, fname);
+            c.schema = type;
             c.kids.push_back(std::move(e));
             return c;
         }
@@ -1332,6 +1338,17 @@ void sig_into(const Node& n, std::string& out) {
 }  // namespace
 
 std::vector<Node> parse(const std::string& sql) { return Parser(sql).script(); }
+
+bool has_unicode_identifier(const std::string& sql) {
+    const auto toks = lex(sql);
+    for (size_t i = 0; i + 1 < toks.size(); ++i) {
+        const Token &u = toks[i], &amp = toks[i + 1];
+        if (u.type == T::Word && u.up == "U" && amp.type == T::Op && amp.text == "&" && u.end == amp.begin &&
+            sql.compare(amp.end, 1, "\"") == 0)
+            return true;
+    }
+    return false;
+}
 
 std::string signature(const Node& n) {
     std::string s;

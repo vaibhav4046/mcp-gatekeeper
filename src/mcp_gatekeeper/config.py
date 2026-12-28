@@ -231,6 +231,7 @@ class Settings(BaseModel):
     pool_max: int = 50
     session_acquire_timeout_s: float = 10.0
     auth_token: str | None = Field(default=None, repr=False)  # required to serve over HTTP
+    rate_limit_per_minute: int = Field(default=1200, ge=0)  # HTTP requests with the token; 0 is no limit
     require_db_tls: bool = False  # refuse to serve unless the database certificate is verified
     audit_to_logs: bool = False  # also send every trace line to the log, so it outlives the container
 
@@ -249,6 +250,7 @@ class Settings(BaseModel):
             values["policy"] = Policy.load(policy_path)
         for name, field in (
             ("GATEKEEPER_AUTH_TOKEN", "auth_token"),
+            ("GATEKEEPER_RATE_LIMIT_PER_MINUTE", "rate_limit_per_minute"),
             ("GATEKEEPER_POOL_MIN", "pool_min"),
             ("GATEKEEPER_POOL_MAX", "pool_max"),
             ("GATEKEEPER_HASH_STATE", "hash_state"),

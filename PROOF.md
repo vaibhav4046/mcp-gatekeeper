@@ -330,3 +330,38 @@ Windows 11, Python 3.11, PostgreSQL 16.16 (`postgres:16-alpine`) in Docker on po
 
 Not verified: anything on Azure or GitHub. The branch rule of the `azure` environment is a manual step.
 The kind drill and `shellcheck` were not run.
+
+## Bounds and bypasses (2026-12-28)
+
+Windows 11, Python 3.11, PostgreSQL 16 in Docker Desktop, code at `69f1491`. Claude (an AI model)
+wrote this work. Each test failed before its fix. Later commits change only documents and one loop style.
+
+```text
+$ uv run pytest -q
+301 passed, 3 skipped          (248 passed, 3 skipped before; see the unstable test below)
+$ ctest --test-dir cpp/build
+100% tests passed out of 10
+$ uv run python tools/golden.py diff --cli cpp/build/gatekeeper-cpp.exe --show 0
+cases=6846, exact 6618, no FAIL-OPEN     (the same counts before and after)
+$ uv run python benchmarks/run_benchmark.py --check
+exit 0, 0 of 1500 benign calls refused
+```
+
+| Bug | Effect before the fix | Test |
+|---|---|---|
+| A large `SELECT` was loaded in full, then cut to 200 rows | Memory grew with the table | `tests/test_large_results.py` |
+| `'system_secrets'::regclass` and other `reg*` casts were allowed | A catalog look-up, although catalogs are blocked | `tests/test_reg_casts.py` |
+| `'system_secrets'::U&"regclass"` passed every check | The same, with the type name hidden from the parser | the same file |
+| A cancel while a connection was set up kept the pool slot | After enough cancels the pool was empty | `tests/test_cancel_pool.py` |
+| No request limit over HTTP | One client could send without limit | `tests/test_rate_limit.py` |
+
+The cancel case needs psycopg to give a turn back in `set_read_only`, which it does on a busy event
+loop. The test forces that.
+
+**Cost, measured on this laptop** (1,000 reads of one row, two passes, direct psycopg): plain cursor
+p50 1.0 to 1.1 ms; database cursor p50 4.0 to 4.8 ms.
+
+**One test that is not stable here:** `test_sre_p99_overhead_over_100_sequential_queries` (limit
+15 ms) failed in some runs on this machine, with p99 from 17 to 413 ms. The untouched base code
+failed the same way (20.7, 80.8 and 31.3 ms). Of the last two full runs, one passed all 301 and one
+had this failure only.

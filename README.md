@@ -66,6 +66,7 @@ use one server per agent. It does not do TLS itself; put TLS in front of it on a
 | Variable | Meaning |
 |---|---|
 | `GATEKEEPER_AUTH_TOKEN` | Required for HTTP |
+| `GATEKEEPER_RATE_LIMIT_PER_MINUTE` | HTTP requests with the token in one minute (default 1200; 0 is no limit). More get status 429 |
 | `GATEKEEPER_REQUIRE_DB_TLS=1` | Refuse to start unless the database certificate is verified |
 | `GATEKEEPER_POOL_MIN`, `GATEKEEPER_POOL_MAX` | Connection pool (default 2 and 50) |
 | `GATEKEEPER_HASH_STATE=0` | Skip the before/after table hashes in traces |
@@ -175,7 +176,7 @@ in-process at the median, checked against it on a differential corpus).
 
 ## Limitations
 
-The full list (21 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
+The full list (24 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
 
 - Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
   account is allowed unless a change limit or invariant covers it.
@@ -184,6 +185,10 @@ The full list (21 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitatio
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
 - The role check runs one time, at start, and only over HTTP. For stdio, run `doctor --strict`.
 - The result of a cancelled `COMMIT` is unknown. Check the data before you redo the work.
+- One token stands for one agent identity. There are no per-user tokens.
+- The Azure template's database firewall admits any Azure service, not only this app.
+- A `SELECT` returns at most 200 rows, and says so when there are more. The limit counts rows, not
+  bytes.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
 
@@ -197,6 +202,10 @@ k6, 8 concurrent users, 60 s per run. One transaction is begin, one or two state
 | Write | 50 accounts, 200 orders | 56 | 290 ms | 11.7 | 0 of 3,368 |
 | Read, table hashing on | 10,000 accounts | 73 | 206 ms | 24.1 | 0 of 4,366 |
 | Read, `GATEKEEPER_HASH_STATE=0` | 10,000 accounts | 86 | 185 ms | 28.4 | 0 of 5,146 |
+
+These runs are older than the request limit and the database cursor for `SELECT`. The cursor adds
+two round trips to each read (about 3 ms here, see [PROOF.md](PROOF.md)). To repeat a run, set
+`GATEKEEPER_RATE_LIMIT_PER_MINUTE=0`.
 
 **Machine:** the server in a container limited to 0.25 CPU and 512 MiB (about 80 MiB used), with
 verified TLS to PostgreSQL and trace lines logged. The database and k6 ran unrestricted on the same

@@ -134,9 +134,9 @@ async def readyz(_request: Request) -> PlainTextResponse:
     return PlainTextResponse("ready" if ok else "not ready", status_code=200 if ok else 503)
 
 
-def http_app(token: str, host: str = "127.0.0.1") -> ASGIApp:
+def http_app(token: str, host: str = "127.0.0.1", per_minute: int = 0) -> ASGIApp:
     """The streamable HTTP app behind the token check. The only way this server is put on a network."""
-    return BearerAuth(mcp.streamable_http_app(host=host), token)
+    return BearerAuth(mcp.streamable_http_app(host=host), token, per_minute)
 
 
 async def check_http_startup(settings: Settings) -> str:
@@ -160,8 +160,10 @@ async def check_http_startup(settings: Settings) -> str:
 
 
 async def _serve_http(host: str, port: int) -> None:
-    token = await check_http_startup(Settings.from_env())
-    config = uvicorn.Config(http_app(token, host), host=host, port=port, log_level="info", log_config=None)
+    settings = Settings.from_env()
+    token = await check_http_startup(settings)
+    app = http_app(token, host, settings.rate_limit_per_minute)
+    config = uvicorn.Config(app, host=host, port=port, log_level="info", log_config=None)
     await uvicorn.Server(config).serve()
 
 

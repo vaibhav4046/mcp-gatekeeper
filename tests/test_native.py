@@ -22,6 +22,8 @@ SQLS = [
     "WITH d AS (DELETE FROM orders WHERE id = 1 RETURNING *) SELECT * FROM d",
     "INSERT INTO accounts (id, owner, balance) VALUES (1, 'a', 1) ON CONFLICT (id) DO UPDATE SET balance = 0",
     "SELEC * FROM accounts",
+    "SELECT CAST('system_secrets' AS regclass)",
+    "SELECT 'system_secrets'::U&\"regclass\"",
 ]
 
 
