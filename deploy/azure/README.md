@@ -82,9 +82,26 @@ curl -s "$URL/mcp" -H "Authorization: Bearer $AUTH_TOKEN" -H 'Content-Type: appl
 # Budget email (Azure for Students may refuse it; that does not affect the rest)
 az deployment group create -g rg-gatekeeper -f deploy/azure/budget.bicep -p contactEmail=YOU@example.com
 
-# Let GitHub deploy without a password, then add the three printed variables in GitHub
+# Let GitHub deploy without a password. It prints two commands and three variables.
 LOCATION="$LOCATION" bash deploy/azure/github-oidc.sh
 ```
+
+## Limit the GitHub environment to `main` (do this before you add the variables)
+
+Azure trusts the GitHub environment `azure`. It does not check the branch. Without this step, a
+person who can push any branch can deploy from it.
+
+In GitHub: Settings, Environments, `azure` (create it if it is not there), Deployment branches and
+tags, **Selected branches and tags**, Add rule `main`. Or run these as a repository admin:
+
+```bash
+gh api -X PUT repos/vaibhav4046/mcp-gatekeeper/environments/azure \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/vaibhav4046/mcp-gatekeeper/environments/azure/deployment-branch-policies -f name=main -f type=branch
+```
+
+The first command replaces the other protection rules of that environment. Then add the three
+variables to the environment, and protect `main` so that changes to it need a pull request.
 
 Two errors you might meet:
 
@@ -114,6 +131,12 @@ A stopped database starts again by itself after 7 days.
 
 ## Limits
 
+- The deploy identity is **Contributor** on the whole app resource group. A workflow that holds it
+  can delete the resources, reset the database admin password, or run an image that reads both
+  secrets. It cannot grant roles. A smaller custom role was not tried, because there is no Azure
+  subscription to prove it on. The branch rule above is the control.
+- The start-up check refuses a `SECURITY DEFINER` function that the app role can execute. It was not
+  run on Azure. If Azure puts such a function in the database, the app does not start and names it.
 - One replica. Sessions live in memory, so a restart or scale to zero ends them.
 - One token stands for one agent. Run a second deployment for a second agent.
 - No rate limit. Use `allowedIps` to allow only your own address:
