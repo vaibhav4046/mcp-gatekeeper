@@ -6,6 +6,7 @@ readme = "README.md"
 authors = [{ name = "Vaibhav Lalwani" }]
 requires-python = ">=3.11"
 dependencies = [
+    "anyio>=4.9",
     "mcp[cli]>=2.3.0",
     "starlette>=0.48",
     "uvicorn>=0.37",

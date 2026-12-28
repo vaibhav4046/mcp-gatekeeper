@@ -20,12 +20,13 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+import anyio
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
@@ -176,18 +177,25 @@ class Gatekeeper:
         except PoolTimeout:
             return Result(verdict=Verdict.POOL_EXHAUSTED, session_id="", reason="no free database connection; retry later")
         sid = uuid.uuid4().hex
-        try:
+        async with self._returned_on_failure(conn):
             await conn.set_read_only(role.kind == "read_only")  # BEGIN ... READ ONLY on every transaction
             audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key, self.s.audit_to_logs)
-        except Exception:
-            await self.pool.putconn(conn)
-            raise
         sess = Session(
             sid, conn, CircuitBreaker(self.p.limits), audit, agent or self.s.agent or self.p.default_agent, role_name, role
         )
         self.sessions[sid] = sess
         audit.write({"event": "begin_session", "verdict": "OK", "agent": sess.agent, "role": role_name})
         return Result(verdict=Verdict.OK, session_id=sid, session_state=sess.state, role=role_name)
+
+    @contextlib.asynccontextmanager
+    async def _returned_on_failure(self, conn: psycopg.AsyncConnection[Any]) -> AsyncIterator[None]:
+        """Set-up of a connection just taken. A failure or a cancel here must give the pool slot back."""
+        try:
+            yield
+        except BaseException:  # a cancel is not an Exception
+            with anyio.CancelScope(shield=True):  # the MCP server cancels every later await too
+                await self.pool.putconn(conn)
+            raise
 
     async def _acquire(self, sess: Session) -> bool:
         """Give an open session a connection again. False when the pool is empty."""
@@ -197,11 +205,8 @@ class Gatekeeper:
             conn = await self.pool.getconn(timeout=self.s.session_acquire_timeout_s)
         except PoolTimeout:
             return False
-        try:
+        async with self._returned_on_failure(conn):
             await conn.set_read_only(sess.role.kind == "read_only")
-        except psycopg.Error:
-            await self.pool.putconn(conn)
-            raise
         sess.conn = conn
         return True
 
@@ -522,14 +527,26 @@ class Gatekeeper:
 
         t_db = time.perf_counter()
         rows: list[dict[str, Any]] | None
+        note = ""
         try:
-            async with conn.cursor(row_factory=dict_row) as cur:
-                await cur.execute(final_sql)
-                if key_mode:
-                    rows = await cur.fetchall()  # every key is needed for undo
-                else:
-                    rows = await cur.fetchmany(self.s.max_result_rows) if cur.description else None
-                rowcount = cur.rowcount
+            if isinstance(stmt, exp.Query) and not pr.is_write:
+                # A cursor in the database: only the rows asked for are computed and sent. A plain cursor loads them all.
+                async with conn.cursor("gk_read", row_factory=dict_row) as read:
+                    await read.execute(final_sql)
+                    limit = self.s.max_result_rows
+                    # one more, to know whether there are more; a SELECT of no columns has no result to fetch
+                    rows = await read.fetchmany(limit + 1) if read.description else None
+                if rows is not None and len(rows) > limit:
+                    rows, note = rows[:limit], f"the result has more rows; only the first {limit} rows are returned"
+                rowcount = len(rows or [])
+            else:
+                async with conn.cursor(row_factory=dict_row) as cur:
+                    await cur.execute(final_sql)
+                    if key_mode:
+                        rows = await cur.fetchall()  # every key is needed for undo
+                    else:
+                        rows = await cur.fetchmany(self.s.max_result_rows) if cur.description else None
+                    rowcount = cur.rowcount
         except psycopg.Error as e:
             db_ms = _ms(t_db)
             await sess.rollback_to(sp)
@@ -573,7 +590,8 @@ class Gatekeeper:
                     db_ms=db_ms,
                 )
                 raise _Abort(await self._full_rollback(sess, fp, res))
-        return Result(verdict=Verdict.OK, session_id=sid, rows=rows, rowcount=rowcount, role=sess.role_name, db_ms=db_ms), undo
+        ok = Result(verdict=Verdict.OK, session_id=sid, reason=note, rows=rows, rowcount=rowcount, role=sess.role_name, db_ms=db_ms)
+        return ok, undo
 
     def _insert_with_keys(self, stmt: exp.Insert, table: str) -> tuple[str, str]:
         """Add RETURNING pk (and version) so the insert can be undone; hide them from the agent."""
