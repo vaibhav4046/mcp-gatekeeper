@@ -242,6 +242,11 @@ class Settings(BaseModel):
     require_db_tls: bool = False  # refuse to serve unless the database certificate is verified
     audit_to_logs: bool = False  # also send every trace line to the log, so it outlives the container
 
+    def http_secrets(self) -> list[str]:
+        """Every HTTP token as written, valid or not, for redaction."""
+        entries = (self.agent_tokens or "").split(",")
+        return [t for t in (self.auth_token, *(e.rpartition("=")[2].strip() for e in entries)) if t]
+
     def token_agents(self) -> dict[str, str]:
         """HTTP token -> the agent it stands for. Raises ValueError, never quoting a token."""
         pairs: list[tuple[str, str]] = []

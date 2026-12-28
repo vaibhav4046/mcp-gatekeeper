@@ -135,7 +135,7 @@ class Gatekeeper:
         )
         await pool.open(wait=True)
         known = [*await _secret_values(pool), *filter(None, [settings.auth_token, settings.audit_key])]
-        known += settings.token_agents()
+        known += settings.http_secrets()  # not validated here: stdio never uses them
         gk = cls(pool, settings, Redactor(known))
         await gk.refresh_schema()
         return gk
@@ -654,7 +654,7 @@ class Gatekeeper:
 
     async def _change_limits(self, sess: Session, table: str, verified: VerifyResult) -> tuple[str | None, list[Change]]:
         """Why this UPDATE breaks a limit (or None), and the row changes to count if it does not."""
-        changes: list[Change] = []
+        changes: dict[RowKey, Change] = {}  # by row: a join can return the same row more than once
         limits = [c for c in self.p.change_limits if c.table == table]
         for lim in limits:
             keys = [r[lim.primary_key] for r in verified.before if lim.primary_key in r]
@@ -685,8 +685,9 @@ class Gatekeeper:
                         f"{self.ledger.window_s:g} s; limit is {lim.max_abs_delta}"
                     )
                     return reason, []
-                changes.append(Change(row, delta))
-        return None, changes
+                if delta:
+                    changes[row] = Change(row, delta)
+        return None, list(changes.values())
 
     async def _check_invariants(self, sess: Session, tables: frozenset[str]) -> str | None:
         for inv in self.p.invariants:

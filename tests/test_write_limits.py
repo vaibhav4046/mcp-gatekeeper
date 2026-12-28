@@ -10,6 +10,7 @@ from conftest import begin, read, reset_schema
 
 from mcp_gatekeeper import Gatekeeper, Settings, Verdict
 from mcp_gatekeeper.config import DEFAULT_POLICY, Limits
+from mcp_gatekeeper.ledger import Change, ChangeLedger
 
 
 def count_orders(admin: psycopg.Connection[Any]) -> int:
@@ -146,3 +147,22 @@ async def test_the_limit_frees_up_after_the_window(settings: Settings) -> None:
         assert (await add(gk, sid, 9000)).verdict == Verdict.OK
     finally:
         await gk.aclose()
+
+
+async def test_a_join_that_repeats_a_row_counts_its_change_once(gk: Gatekeeper, admin: psycopg.Connection[Any]) -> None:
+    orders = admin.execute("SELECT count(*) FROM orders WHERE account_id = 1").fetchone()
+    assert orders is not None and orders[0] > 1  # the join below meets the account once per order
+    sid = await begin(gk)
+    _, version = await read(gk, sid, 1)
+    sql = "UPDATE accounts SET balance = balance + 3000 FROM orders WHERE orders.account_id = accounts.id AND accounts.id = 1"
+    assert (await gk.execute_sql(sid, sql, version)).verdict == Verdict.OK
+    assert (await add(gk, sid, 7000)).verdict == Verdict.OK  # 3,000 + 7,000 is exactly the limit
+
+
+def test_the_ledger_forgets_rows_that_are_never_touched_again() -> None:
+    now = [0.0]
+    ledger = ChangeLedger(window_s=10, clock=lambda: now[0])
+    ledger.add([Change(("a", "accounts", "balance", str(i)), Decimal(1)) for i in range(100)])
+    now[0] = 25.0
+    ledger.add([Change(("a", "accounts", "balance", "new"), Decimal(1))])
+    assert len(ledger) == 1

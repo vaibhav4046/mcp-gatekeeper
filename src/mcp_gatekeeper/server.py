@@ -157,7 +157,8 @@ async def check_http_startup(settings: Settings) -> str:
         problems.append(f"set GATEKEEPER_AUTH_TOKEN to a random string of at least {MIN_TOKEN_LENGTH} characters")
     else:
         try:
-            settings.token_agents()
+            if not settings.token_agents():
+                problems.append("set GATEKEEPER_AUTH_TOKEN or GATEKEEPER_AGENT_TOKENS: the token list is empty")
         except ValueError as e:
             problems.append(str(e))
     try:

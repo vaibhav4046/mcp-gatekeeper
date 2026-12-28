@@ -31,6 +31,11 @@ class ChangeLedger:
         self.window_s = window_s
         self.clock = clock
         self._rows: dict[RowKey, list[Change]] = {}
+        self._swept = clock()
+
+    def __len__(self) -> int:
+        """Rows with a change that is still remembered."""
+        return len(self._rows)
 
     def net(self, key: RowKey) -> Decimal:
         """Net change of one row by one agent inside the window. Forgets older changes."""
@@ -44,6 +49,10 @@ class ChangeLedger:
 
     def add(self, changes: Iterable[Change]) -> None:
         now = self.clock()
+        if now - self._swept >= self.window_s:  # once a window: rows nobody asks about again must go too
+            self._swept = now
+            for key in list(self._rows):
+                self.net(key)
         for change in changes:
             change.at = now
             self._rows.setdefault(change.key, []).append(change)

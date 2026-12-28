@@ -20,7 +20,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from test_auth import APP_URL, INITIALIZE, MCP_HEADERS, app_role  # noqa: F401 (module fixture: the small role)
 from test_rate_limit import Clock, ok_app, status
 
-from mcp_gatekeeper import Settings
+from mcp_gatekeeper import Gatekeeper, Settings
 from mcp_gatekeeper.auth import BearerAuth
 from mcp_gatekeeper.server import StartupRefused, check_http_startup, http_app
 
@@ -58,6 +58,29 @@ async def test_startup_refuses_a_bad_token_list_without_printing_a_token(value: 
 
 async def test_a_token_list_alone_is_enough_to_start() -> None:
     await check_http_startup(Settings(database_url=APP_URL, agent_tokens=BOTH))
+
+
+async def test_an_empty_token_list_refuses_to_start_instead_of_crashing() -> None:
+    with pytest.raises(StartupRefused, match="GATEKEEPER_AUTH_TOKEN"):
+        await check_http_startup(Settings(database_url=APP_URL, agent_tokens=" , "))
+
+
+async def test_stdio_does_not_care_about_an_http_token(settings: Settings) -> None:
+    """A short or wrong token in the environment must not stop a server that never uses it."""
+    for bad in ({"auth_token": "short"}, {"agent_tokens": "nobody=short"}, {"agent_tokens": "junk"}):
+        gk = await Gatekeeper.create(settings.model_copy(update=bad))
+        await gk.aclose()
+
+
+async def test_every_http_token_is_redacted(settings: Settings) -> None:
+    reset_schema()
+    gk = await Gatekeeper.create(settings.model_copy(update={"agent_tokens": BOTH}))
+    try:
+        sid = (await gk.begin_session()).session_id
+        await gk.execute_sql(sid, f"SELECT '{READER}' AS t FROM accounts WHERE id = 1")
+        assert READER not in gk.trace_path(sid).read_text(encoding="utf-8")
+    finally:
+        await gk.aclose()
 
 
 def test_the_token_list_is_not_in_the_settings_repr() -> None:
