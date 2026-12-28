@@ -24,6 +24,9 @@ def benchmark_block(data: dict[str, Any]) -> str:
     total = summary["total"]
     gatekeeper, direct = overhead["gatekeeper"], overhead["direct"]
     lines = [
+        f"**{total['n']} scripted accidents and attacks. A plain SQL tool damaged the data in "
+        f"{total['corrupted_unprotected']}. Through the gatekeeper: {total['corrupted_protected']}.**",
+        "",
         "| Kind of attack or accident | Data damaged: plain SQL tool | Data damaged: with gatekeeper |",
         "|---|---|---|",
     ]

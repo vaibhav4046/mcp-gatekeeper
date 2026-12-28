@@ -1,4 +1,4 @@
-# Learn: phase 1
+# Learn how this works
 
 Each part has two explanations. The five interview questions are at the end.
 
@@ -45,7 +45,7 @@ Each part has two explanations. The five interview questions are at the end.
 4. **Why does the client retry the whole transaction after a conflict?** The values that it read are out of date. A retry of only the write uses old decisions.
 5. **Why did the bad upgrade cause no outage?** The new pod failed its readiness check, and `maxUnavailable: 0` kept the old pod in service.
 
-# Learn: phase 2 (authentication, a leak, and Azure)
+# Authentication, a leak, and Azure
 
 Each part has a version for a five-year-old, then one for an AI engineer.
 
@@ -58,8 +58,8 @@ guess. Only `GET /healthz` and `GET /readyz` pass without it. stdio needs none, 
 started the process is the caller.
 
 **Why not Microsoft Entra ID?** It is the better answer for many users and teams, but it needs an app
-registration, which many university tenants block, and this server has one agent identity. A
-random token in Key Vault is the honest smallest step. Entra is the next one.
+registration, which many university tenants block. One random token per agent, kept in Key Vault,
+is the honest smallest step. Entra is the next one.
 
 ## The small key
 **Five:** the guard gets a key to the toy box only, not to the whole house.
@@ -90,8 +90,8 @@ session takes a connection when it has work and returns it at commit or rollback
 1. **Why was anonymous access dangerous if the SQL policy is strict?** The policy limits what can be
    done, not who does it. A stranger could still make every allowed write.
 2. **Why `compare_digest`?** A plain `==` can stop at the first wrong byte and leak timing.
-3. **What does one token per server cost you?** Callers cannot be told apart. Per-caller identity
-   means JWTs and binding each session to its subject.
+3. **What does a static token per agent not give you?** Expiry and revocation without a restart,
+   and telling two people who share it apart. That needs short-lived signed tokens (JWTs).
 4. **Why does the server refuse to start instead of warning?** A warning in a log is rarely read; a
    crash loop is noticed before any traffic arrives.
 5. **Why did 205 passing tests miss the connection leak?** None held more sessions than the pool.
@@ -105,10 +105,63 @@ session takes a connection when it has work and returns it at commit or rollback
 10. **Why is the database firewall a weak spot?** "Allow Azure services" admits any Azure resource.
     TLS, a random password and a small role protect it; a private network would be better.
 
+# Small steps, stolen session ids, and honest numbers
+
+## The cookie jar with a daily count
+**Five:** you may take one cookie. So you take one cookie, sixty times. Now the grown-up counts all
+the cookies you took today, not only the ones in your hand.
+
+**Engineer:** A limit on one statement is not a limit on a sequence of statements. Six updates of
++10,000 moved a balance by 60,000 under a rule of 10,000. `ledger.py` keeps the net change per
+(agent, table, column, row) inside a time window. This is stateful policy: the decision depends on
+history. The hard part is transactions. A change counts when its statement passes, and stops
+counting if the transaction rolls back or the breaker undoes it. A new session does not reset it,
+because an agent can open one whenever it likes.
+
+## Counting after you pour
+**Five:** you cannot count the marbles in a closed bag. So you pour them into a tray, count, and if
+there are too many you put every one back.
+
+**Engineer:** `UPDATE` and `DELETE` have a `WHERE`, so the rows can be locked and counted first.
+`INSERT ... SELECT` does not say how many rows it makes. It runs inside a savepoint, the row count
+is read, and over the cap the savepoint is rolled back. The database did the work, so
+`statement_timeout` still matters.
+
+## Your name is on your key, not on your sticker
+**Five:** each child has their own key. It does not matter which seat you sit in: the door looks
+at your key.
+
+**Engineer:** Authentication answers "who is this", authorisation "what may they do". The token on
+each request gives the agent, and the agent gives the role. A session id is only a name for a
+session, not proof that it is yours, so every call checks the owner. A stranger gets the same answer
+as for a session that does not exist, so the answer leaks nothing. This class of bug is called
+insecure direct object reference (IDOR).
+
+## Numbers that cannot drift
+**Five:** you do not copy your height from memory. You read the marks on the wall.
+
+**Engineer:** The README tables were typed by hand and were still showing an older version's
+latency. Now the benchmark writes JSON, a script writes the tables, and a test fails when they
+differ. Each file records the commit it measured. In evaluation work this is called provenance.
+
+## Interview questions, part 3
+
+1. **Why net change and not the sum of sizes?** A correction of -8,000 after +8,000 leaves the
+   balance where it was. The rule protects the value, not the amount of traffic.
+2. **Why count a change before its commit?** Another session could be checked between the commit and
+   the bookkeeping. Counting early errs on the strict side.
+3. **What breaks the ledger?** A restart, a second replica, and an `INSERT`. Move it into the
+   database, in the same transaction, to fix the first two.
+4. **Why is one p99 over 100 samples a fragile test?** It is almost the maximum. One pause from
+   the operating system fails it. More samples or a control measurement would say more.
+5. **What did the 50 scenarios miss?** Both bypasses. They were written by the same person as the
+   rules. Ask "what if I do it twice?" and "which statement type did I forget?"
+
 ## Your change (make this one yourself)
 
-Add **token rotation**: let the server accept a current and a previous token, so the token can be
-changed without stopping the agent. Touch `config.py` (read `GATEKEEPER_AUTH_TOKEN_PREVIOUS`),
-`auth.py` (accept either, still with `compare_digest`) and `tests/test_auth.py` (old accepted, new
-accepted, anything else 401). Write the failing test first. When someone asks "how would you rotate
-this secret?", you will have done it.
+Add **token rotation**: let one agent have two tokens for a short time, so a token can be changed
+without stopping the agent. Today `Settings.token_agents` in `config.py` refuses that. Allow two and
+refuse three. `auth.py` must then give both tokens the same request limit (one bucket per agent,
+not per token). Write the failing tests first in `tests/test_agent_tokens.py`: old accepted, new
+accepted, anything else 401. When someone asks "how would you rotate this secret?", you will have
+done it.

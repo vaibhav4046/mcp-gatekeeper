@@ -20,7 +20,7 @@ docker compose run --rm --build demo   # once, so that the image is built
 | 0:15 | `docker compose run --rm demo` | Part 1: `POLICY_BLOCKED` two times. | "A delete with `OR 1 = 1` and a `UNION` on the secrets table stop before they run." |
 | 0:30 | Scroll to part 2. | `CONCURRENT_MODIFICATION_CONFLICT`. | "Two agents read one row. The first write commits. The second gets a conflict, not a lost update." |
 | 0:45 | Scroll to parts 3 and 4. | `COMMIT_REFUSED`, then `SESSION_HALTED`. | "One failed step rolls back the unit. A runaway loop stops at write 21." |
-| 1:00 | `uv run python tests/test_injection.py` | The last line: `23 cases: 18 expected blocked, 5 known limits, 0 unexpected`. | "Eighteen injection cases are blocked. Five are not, and the report says so." |
+| 1:00 | `uv run python tests/test_injection.py` | The last line: `24 cases: 20 expected blocked, 4 known limits, 0 unexpected`. | "Twenty injection cases are blocked. Four are not, and the report says so." |
 | 1:20 | Open `tests/test_bypasses.py`. | The first test. | "I found this in my own code. A CTE with the name of the secrets table hid it. I wrote the failing test, then the fix." |
 | 1:35 | `uv run mcp-gatekeeper verify-trace docs/sample-trace.jsonl`. Then change one verdict in a copy and run it on the copy. | `chain intact`, then `TAMPERED` with the line number. | "Each call is in a hash chain. An edit to the trace shows." |
 | 1:50 | Show the Limitations section. | "Semantic mistakes inside the declared rules pass." | "It does what these tests show, and no more." |

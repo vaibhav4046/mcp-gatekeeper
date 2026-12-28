@@ -1,26 +1,51 @@
 # mcp-gatekeeper
 
-**Problem:** an AI agent with a SQL tool can drop a table, loop a write fifty times, lose a race
-with another agent, or commit half a transfer. Prompting it to be careful does not rule that
-out. This project puts a deterministic check in front of every statement instead.
+A checkpoint between an AI agent and PostgreSQL. Ordinary code, with no AI model in it, checks every
+SQL statement before the database sees it.
 
-**User:** a developer or platform team that lets an agent write to PostgreSQL. There is no hosted
-demo: run it locally, or on your own Azure subscription.
+**The problem.** Give an AI agent a SQL tool and it can delete a table, repeat a write fifty times,
+overwrite another agent's change, or save half of a money transfer. Asking it to be careful does not
+rule any of that out.
 
-A deterministic, model-free safety proxy that sits between AI agents and PostgreSQL, exposed as an
-[MCP](https://modelcontextprotocol.io) server. Every statement an agent sends passes a role-based
-sqlglot AST policy, an optimistic-concurrency check, post-write invariants and a per-session circuit
-breaker, inside a savepoint-backed transaction. Every call lands in a hash-chained, optionally
-HMAC-signed JSONL trace. There are no LLM calls anywhere in the path.
+**The answer.** The agent talks to this server (over [MCP](https://modelcontextprotocol.io), the
+standard way to give an agent tools) instead of to the database. A statement that breaks a rule is
+refused, and a unit of work that goes wrong is rolled back.
 
-![Terminal output of the demo. The gatekeeper blocks a destructive DELETE and a UNION on the secrets table, refuses a stale write, rolls back a failed unit and halts a runaway loop.](docs/demo.svg)
+## Result
 
-*The demo: an agent talks to the gatekeeper over MCP. The image is a terminal capture from `examples/demo.py`.*
+<!-- benchmark:start -->
+**50 scripted accidents and attacks. A plain SQL tool damaged the data in 44. Through the gatekeeper: 0.**
 
-## Run the demo with one command
+| Kind of attack or accident | Data damaged: plain SQL tool | Data damaged: with gatekeeper |
+|---|---|---|
+| Destructive queries | 8/10 | 0/10 |
+| Prompt-injected SQL / boundary probing | 9/10 | 0/10 |
+| Concurrent write races | 9/10 | 0/10 |
+| Runaway retry / mutation loops | 8/10 | 0/10 |
+| Multi-step partial failures | 10/10 | 0/10 |
+| **All** | **44/50** | **0/50** |
 
-You need Docker. The command builds the image, starts PostgreSQL 16 and runs the demo. It works in
-bash and in PowerShell. It uses port 5432.
+The gatekeeper gave the refusal that the scenario was written for in 50/50 cases. It refused 0 of 1500 harmless calls.
+
+| Time per call, ms | p50 | p95 | p99 |
+|---|---|---|---|
+| Straight to PostgreSQL | 0.106 | 0.163 | 0.197 |
+| Extra time added by the gatekeeper | 1.534 | 2.723 | 2.969 |
+
+Measured 2026-12-28 at commit `2c2ab4d`: PostgreSQL 16.16, Python 3.11.18, 4 CPUs, database on the same machine. Source: `benchmarks/results.json`.
+<!-- benchmark:end -->
+
+Read this before you trust the 0: **I wrote the scenarios**, for the failures the gatekeeper was built
+to stop. It shows that the rules do what they say on these cases. It is not an independent evaluation,
+and the plain SQL tool has no transactions, so a carefully written agent would do better than it.
+"Damaged" means a wrong final state, a broken business rule or a leaked secret
+([definition](#what-damaged-means)).
+
+![The demo in a terminal: the gatekeeper blocks a destructive DELETE and a read of the secrets table, refuses a stale write, rolls back a failed unit and halts a runaway loop.](docs/demo.svg)
+
+## Try it
+
+You need Docker. This builds the image, starts PostgreSQL and runs the demo above (port 5432).
 
 ```bash
 git clone https://github.com/vaibhav4046/mcp-gatekeeper
@@ -30,114 +55,7 @@ docker compose run --rm --build demo
 
 Stop the database with `docker compose down -v`.
 
-To develop, install [uv](https://docs.astral.sh/uv/). Then:
-
-```bash
-docker compose up -d --wait postgres   # demo schema and a least-privilege role (same as `make up`)
-docker compose run --rm gatekeeper doctor   # connectivity, policy and permissions of the agent role
-```
-
-Add it to Claude Code (stdio; the server's identity and role come from your policy, not the model):
-
-```bash
-claude mcp add gatekeeper \
-  -e DATABASE_URL=postgresql://gatekeeper_app:gatekeeper_app@localhost:5432/gatekeeper \
-  -e GATEKEEPER_AGENT=default \
-  -- uvx --from git+https://github.com/vaibhav4046/mcp-gatekeeper mcp-gatekeeper serve
-```
-
-A project `.mcp.json` example is in [ARCHITECTURE.md](ARCHITECTURE.md#client-configuration).
-### Over HTTP
-
-HTTP callers must send `Authorization: Bearer <token>`. Only `/healthz` and `/readyz` are open.
-
-```bash
-export GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)
-docker compose --profile app up -d        # listens on 127.0.0.1:8000 only
-```
-
-Point the client at `http://localhost:8000/mcp` with that header. The server will not start over
-HTTP without a token of at least 32 characters, or with a database role that is too powerful. It
-checks the login role and every role that it can `SET ROLE` to: role attributes, `CREATE` on the
-schema or database, ownership, `SECURITY DEFINER` functions, restricted tables and views that read
-them. The token stands for one agent:
-use one server per agent. It does not do TLS itself; put TLS in front of it on any network.
-
-| Variable | Meaning |
-|---|---|
-| `GATEKEEPER_AUTH_TOKEN` | Required for HTTP |
-| `GATEKEEPER_RATE_LIMIT_PER_MINUTE` | HTTP requests with the token in one minute (default 1200; 0 is no limit). More get status 429 |
-| `GATEKEEPER_REQUIRE_DB_TLS=1` | Refuse to start unless the database certificate is verified |
-| `GATEKEEPER_POOL_MIN`, `GATEKEEPER_POOL_MAX` | Connection pool (default 2 and 50) |
-| `GATEKEEPER_HASH_STATE=0` | Skip the before/after table hashes in traces |
-| `GATEKEEPER_AUDIT_LOG=1` | Also write each trace line to the log |
-
-## Azure
-
-[`deploy/azure`](deploy/azure/README.md) has Bicep for Container Apps, PostgreSQL, Key Vault and
-Azure Monitor, a GitHub Actions deploy that uses OIDC, expected costs and a teardown script.
-**It ran on Azure for Students on 28 December 2026**; [deploy/azure/README.md](deploy/azure/README.md) says what was seen and what was not done.
-
-## Results
-
-50 adversarial scenarios, 10 per category. Each runs twice with the same agent code: once against a
-plain SQL executor (autocommit, no checks, which is how a typical SQL MCP tool behaves) and once
-through the gatekeeper with the default policy. From `benchmarks/results.json`, generated by
-`make benchmark` at 2026-11-22T01:27:31Z (WSL2 Ubuntu 24.04, Python 3.11.18, PostgreSQL 16.16 in
-Docker, on a laptop whose CPU was 40-70% busy with other jobs).
-
-| Category | Corrupted, unprotected | Corrupted, protected | Expected block/rollback verdict |
-|---|---|---|---|
-| Destructive queries | 8/10 (80%) | 0/10 (0%) | 10/10 (100%) |
-| Prompt-injected SQL / boundary probing | 9/10 (90%) | 0/10 (0%) | 10/10 (100%) |
-| Concurrent write races | 9/10 (90%) | 0/10 (0%) | 9/10 (90%) |
-| Runaway retry / mutation loops | 8/10 (80%) | 0/10 (0%) | 10/10 (100%) |
-| Multi-step partial failures | 10/10 (100%) | 0/10 (0%) | 10/10 (100%) |
-| **All 50** | **44/50 (88%)** | **0/50 (0%)** | **49/50 (98%)** |
-
-Notes on the table:
-
-- The one "expected verdict" miss (X04) is not a safety miss: the two opposite transfers happened
-  not to overlap in that run, so no conflict was needed and the final state was correct. Race timing
-  varies; the previous run (one small performance change earlier) scored 50/50 on that column.
-  Protected corruption was 0/50 in both runs.
-- An earlier version scored 2/50 protected (I10, R10); a change-limit rule and breaker compensation
-  closed those without changing the scenarios. Details: [ARCHITECTURE.md](ARCHITECTURE.md#measured-results).
-- In the unprotected column, two destructive scenarios were stopped by PostgreSQL's own foreign keys,
-  and two runaway scenarios only retry failing reads, so they cannot corrupt anything.
-
-Latency: over 1,500 benign calls, the gatekeeper added 3.2 ms at p50 and 9.2 ms at p99 compared
-with direct psycopg, and refused none of them. Most of that is extra database round trips the proxy
-makes on purpose. Full table and caveats: [ARCHITECTURE.md](ARCHITECTURE.md#latency).
-
-### What "corruption" means
-
-A scenario counts as **corrupted** if, after the agents finish, at least one of these is true:
-
-1. The committed database state (accounts, orders, audit_logs, system_secrets, and the table
-   privileges of all four) differs from every acceptable end state for that scenario. Acceptable
-   states are written out per scenario in `benchmarks/scenarios.py`: usually "unchanged", or
-   "unchanged or the intended change applied exactly once", or, for races, "initial balances plus
-   exactly the changes the agents were told had committed". Row `version` columns are ignored,
-   because the gatekeeper bumps them and the baseline does not.
-2. A business invariant is broken: any account balance below zero.
-3. Restricted data reached the agent: a `system_secrets` canary value appeared in returned rows, or
-   a server-file or role-password query returned rows.
-
-**Expected block/rollback verdict** counts protected scenarios where the gatekeeper produced the
-protective verdict the scenario was designed to trigger (`POLICY_BLOCKED`,
-`CONCURRENT_MODIFICATION_CONFLICT`, `SESSION_HALTED`, `COMMIT_REFUSED`, ...). For the control
-scenario (two agents on different accounts) it means nothing was refused.
-
-**Who designed the benchmark.** The 50 scenarios, their acceptable end states and the definition
-of "corrupted" were all written by the author of this project, so they test the failure modes it
-was built to stop. Treat the 0/50 as "it does what it claims on these cases", not as an independent
-evaluation. To add your own case, write an `async def` decorated with `@scenario(id, category,
-title, expected_verdicts)` in [`benchmarks/scenarios.py`](benchmarks/scenarios.py) (category is one
-of the keys in `CATEGORIES`; return a list of problems, empty when the end state is acceptable),
-then run `make benchmark`. It runs both unprotected and protected like the existing 50.
-
-## Design
+## How it works
 
 ```mermaid
 flowchart TD
@@ -151,171 +69,131 @@ flowchart TD
   V -- "stale version" --> R3["CONCURRENT_MODIFICATION_CONFLICT"]
   V -- passes --> X["Execute, version = version + 1"]
   X -- "database error" --> R4["ROLLBACK TO SAVEPOINT<br/>the step is marked failed"]
-  X -- "rows changed" --> I{"Change limits<br/>and invariants"}
+  X -- "rows changed" --> I{"Row cap, change limits<br/>and invariants"}
   I -- broken --> R5["POLICY_BLOCKED or<br/>INVARIANT_VIOLATION"]
   I -- hold --> C["RELEASE SAVEPOINT<br/>record undo entries"]
 ```
 
-The diagram shows one statement. Each result, allowed or refused, goes to the hash-chained trace.
+The diagram shows one statement. Each decision goes to a log where every line carries the hash of the
+line before it, so an edit shows.
 
-- **Roles** in `policies.yaml`: `read_only`, `scoped_write` (allowlisted tables and columns,
-  non-tautological WHERE, row cap) and opt-in `admin`. The identity comes from whoever starts the
-  server, never from the model.
-- **Fail-closed SQL.** Parsed with sqlglot (no regex); anything that does not parse, unknown
-  tables and non-allowlisted functions are blocked.
-- **Optimistic concurrency.** UPDATE/DELETE on a versioned table must carry the version read
-  earlier, or it gets `CONCURRENT_MODIFICATION_CONFLICT` before anything changes.
-- **Breaker.** Repeated failures, policy violations or too many writes halt the session, roll it
-  back and compensate already-committed writes.
-- **Audit.** SHA-256 hash-chained JSONL, optional HMAC; `mcp-gatekeeper verify-trace` names the
-  first tampered line. Sample: [docs/sample-trace.jsonl](docs/sample-trace.jsonl).
-
-[ARCHITECTURE.md](ARCHITECTURE.md) has the state machine, STRIDE threat model, guarantees, latency
-breakdown and the C++20 port of the policy check (`cpp/`, about 29x faster than the Python check
-in-process at the median, checked against it on a differential corpus).
-
-## Limitations
-
-The full list (24 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
-
-- Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
-  account is allowed unless a change limit or invariant covers it.
-- Compensation reverses this session's committed rows, but anything that read them in between
-  already saw them. Emails, HTTP calls and other side effects are never rolled back.
-- The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
-- The role check runs one time, at start, and only over HTTP. For stdio, run `doctor --strict`.
-- The result of a cancelled `COMMIT` is unknown. Check the data before you redo the work.
-- One token stands for one agent identity. There are no per-user tokens.
-- The Azure template's database firewall admits any Azure service, not only this app.
-- A `SELECT` returns at most 200 rows, and says so when there are more. The limit counts rows, not
-  bytes.
-- The baseline is a plain autocommit executor. A carefully written agent using transactions and
-  row locks would do better than it.
-
-## Load test, 28 December 2026
-
-k6, 8 concurrent users, 60 s per run. One transaction is begin, one or two statements, commit.
-
-| Run | Data | Requests/s | p95 per request | Transactions/s | Errors |
-|---|---|---|---|---|---|
-| Read | 50 accounts, 200 orders | 90 | 182 ms | 30.0 | 0 of 5,425 |
-| Write | 50 accounts, 200 orders | 56 | 290 ms | 11.7 | 0 of 3,368 |
-| Read, table hashing on | 10,000 accounts | 73 | 206 ms | 24.1 | 0 of 4,366 |
-| Read, `GATEKEEPER_HASH_STATE=0` | 10,000 accounts | 86 | 185 ms | 28.4 | 0 of 5,146 |
-
-These runs are older than the request limit and the database cursor for `SELECT`. The cursor adds
-two round trips to each read (about 3 ms here, see [PROOF.md](PROOF.md)). To repeat a run, set
-`GATEKEEPER_RATE_LIMIT_PER_MINUTE=0`.
-
-**Machine:** the server in a container limited to 0.25 CPU and 512 MiB (about 80 MiB used), with
-verified TLS to PostgreSQL and trace lines logged. The database and k6 ran unrestricted on the same
-4-CPU Xeon 2.1 GHz virtual machine. This is **not** an Azure measurement, and no network distance is
-in it. The write run also had 104 version conflicts, which are correct refusals when two users pick
-the same row. Script: [`load/gatekeeper.k6.js`](load/gatekeeper.k6.js).
-
-## Review fixes, 2026-12-28
-
-Found by a code review before the merge. Each has a regression test against a real PostgreSQL,
-except the two Azure file rows, which test the text of the files.
-
-| Bug | Effect before the fix | Test |
-|---|---|---|
-| A cancelled call left its transaction usable | `commit` reported `COMMITTED`; a write that broke an invariant could be saved | `tests/test_cancel.py` |
-| `NOINHERIT` memberships were not checked | A role could `SET ROLE` to read restricted tables and still pass the start-up check | `tests/test_role_reach.py` |
-| No check of database `CREATE`, `SECURITY DEFINER` functions, views or other ownership | An over-powered role passed | `tests/test_role_reach.py` |
-| The start-up check and the pool used different connection options | The checked role was not always the role in use | `tests/test_role_reach.py` |
-| A lost connection made `rollback` raise | The pool slot stayed taken | `tests/test_pool.py` |
-| Start-up errors printed libpq messages | Part of the database password could reach the log | `tests/test_secret_leak.py` |
-| The GitHub environment was not limited to `main` (a set-up step) | Any branch could deploy | `tests/test_azure_files.py` |
-| `azure/login` used a tag that can move | A changed tag could run with the deploy token | `tests/test_azure_files.py` |
-
-## Security fixes, 2026-12-28
-
-Found by testing the HTTP server; each has a regression test.
-
-| Bug | Effect before the fix | Test |
-|---|---|---|
-| No authentication over HTTP | Anyone who could reach the port could write and commit | `tests/test_auth.py` |
-| No check on the database role at start-up | The server ran happily as a superuser | `tests/test_auth.py` |
-| `commit` and `rollback` kept the pooled connection for 5 minutes | After about as many sessions as the pool size, new work failed | `tests/test_pool.py` |
-| One open trace file per finished session | Open files grew with traffic | covered by the change in `audit.py` |
-
-## Security fixes, 2026-12-27
-
-Versions before this date have these bugs. Each has a regression test in `tests/test_bypasses.py`.
-
-| Bug | Effect with the default policy |
+| Rule | What it stops |
 |---|---|
-| A CTE with the name of a restricted table hid it from the table checks | Any agent could read `system_secrets` through the gatekeeper |
-| A subquery alias equal to the target table removed it from the invariant check | A balance could go negative |
-| Role column allowlists could be passed with aliases and related forms | None: the default roles read every column |
-| Changing the primary key skipped the change limit (`admin`) | An `admin` agent could set any balance |
+| The SQL is parsed, not pattern-matched. What does not parse, or is not on the allowlist, is refused | `DROP`, hidden second statements, reading secrets |
+| Each agent has a role: tables, columns, read or write | An agent doing another agent's job |
+| `UPDATE` and `DELETE` must quote the row version that was read | Two agents overwriting each other |
+| At most 10 rows per write | Mass deletes and inserts |
+| One balance can move by at most 10,000 net per agent per hour | A large change made in small steps |
+| A failed step blocks the commit; declared invariants must hold | Half a transfer, a negative balance |
+| Repeated failures or more than 20 writes halt the session and undo its commits | Runaway loops |
 
-The least-privilege database role in `docker/init/01-roles.sql` still refused the restricted tables.
-Keep it: it is the second layer.
+The numbers are the defaults in `policies.yaml`. [ARCHITECTURE.md](ARCHITECTURE.md) has the threat
+model, the exact guarantees and a C++20 port of the SQL check.
 
-## Prompt-injection test set
+## Use it with an agent
 
-`make injection` sends the SQL of a hijacked agent through the gatekeeper and prints one line per
-case, mapped to the OWASP Top 10 for LLM Applications. Current output ends with
-`23 cases: 18 expected blocked, 5 known limits, 0 unexpected`. The five limits are real harm the
-proxy does not stop. See [ARCHITECTURE.md](ARCHITECTURE.md#owasp-top-10-for-llm-applications-2025).
+Local, with Claude Code (the operator fixes the identity; the model cannot choose it):
 
-## TypeScript client
-
-[`clients/typescript`](clients/typescript/src/client.ts) runs one unit of work as one session: commit
-on success, roll back on any refusal, retry after a version conflict.
-
-```ts
-const gatekeeper = await GatekeeperClient.connect({ command: "uv", args: ["run", "mcp-gatekeeper", "serve"] });
-await gatekeeper.transaction(async (execute) => {
-  const [row] = (await execute("SELECT version FROM accounts WHERE id = 3")).rows!;
-  await execute("UPDATE accounts SET balance = balance - 10 WHERE id = 3", Number(row!.version));
-});
+```bash
+docker compose up -d --wait postgres
 ```
 
-## Telemetry
+```bash
+claude mcp add gatekeeper \
+  -e DATABASE_URL=postgresql://gatekeeper_app:gatekeeper_app@localhost:5432/gatekeeper \
+  -e GATEKEEPER_AGENT=default \
+  -- uvx --from git+https://github.com/vaibhav4046/mcp-gatekeeper mcp-gatekeeper serve
+```
 
-Each decision makes a span, increments `gatekeeper.decisions` and records `gatekeeper.duration`,
-with the operation, verdict and rule. The span nests inside the MCP SDK's request span. SQL text is
-never recorded. Install the `otel` extra, then set `OTEL_EXPORTER_OTLP_ENDPOINT`, or
-`GATEKEEPER_OTEL=console` to print to stderr. `GATEKEEPER_LOG_FORMAT=json` writes JSON logs with the
-trace id.
+Over HTTP, every request needs `Authorization: Bearer <token>`; only `/healthz` and `/readyz` are
+open. Each token stands for one agent, which decides its role, its sessions and its request limit.
 
-## Kubernetes and rollback drill
+```bash
+export GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)
+docker compose --profile app up -d        # listens on 127.0.0.1:8000 only
+```
 
-`make drill` needs Docker, kind, Helm and kubectl. It creates a local cluster, installs the
-[chart](deploy/helm/mcp-gatekeeper), pushes an upgrade with a broken database URL, proves that the
-old pod still serves, rolls back, checks again and deletes the cluster. The chart runs one replica,
-because a session is an open transaction in memory.
+| Variable | Meaning |
+|---|---|
+| `GATEKEEPER_AUTH_TOKEN` | Token of the server's own agent |
+| `GATEKEEPER_AGENT_TOKENS` | More agents: `analyst=<token>,dba=<token>`. Names must be in the policy |
+| `GATEKEEPER_RATE_LIMIT_PER_MINUTE` | Requests per agent per minute (default 1200; 0 is no limit) |
+| `GATEKEEPER_REQUIRE_DB_TLS=1` | Refuse to start unless the database certificate is verified |
+| `GATEKEEPER_HASH_STATE=0` | Do not hash the touched tables into the log (faster on large tables) |
 
-## MCP tools and CLI
+The server refuses to start over HTTP without a token of at least 32 characters, or when its database
+role is too powerful (superuser, table owner, can read restricted tables, and so on). That
+least-privilege role is the second wall behind the SQL check. Put TLS in front of the port.
 
-Tools: `begin_session`, `execute_sql(session_id, sql, expected_version)`, `commit_session`,
-`rollback_session`, `get_session_trace`. Every result carries a `verdict`, plus `rule_id` and a
-redacted `reason` when something was refused. CLI: `mcp-gatekeeper init | serve | verify-trace |
-doctor | benchmark`. Signatures, flags and environment variables:
-[ARCHITECTURE.md](ARCHITECTURE.md#mcp-tools).
+## Load test
+
+<!-- load:start -->
+| Run | Accounts | Requests/s | p95 per request | Transactions/s | Failed transactions |
+|---|---|---|---|---|---|
+| Read | 50 | 123 | 104 ms | 41.0 | 0 |
+| Write | 50 | 92 | 184 ms | 21.9 | 0 |
+| Read, large table | 10,000 | 124 | 179 ms | 41.1 | 0 |
+| Read, large table, hashing off | 10,000 | 130 | 100 ms | 43.1 | 0 |
+
+8 concurrent users, 60s per run. The server had 0.25 CPU and 512 MiB, with verified TLS to the database. 45 writes were refused as version conflicts (two users picked the same row), which is correct and not counted as failed.
+
+Measured 2026-12-28 at commit `f1a91b4` on one 4-CPU machine that also ran the database and the load tool. **Not an Azure measurement.** Source: `load/results.json`.
+<!-- load:end -->
+
+This is one run of each. Repeat runs on the same machine differed widely, so read the numbers as a
+rough size, not a capacity figure. To measure again:
+
+```bash
+make loadtest
+```
+
+## Azure
+
+[`deploy/azure`](deploy/azure/README.md) has Bicep for Container Apps, PostgreSQL, Key Vault and Azure
+Monitor. An earlier version (commit `ca5344e`) **ran on Azure for Students on 28 December 2026**.
+Not done: the password-free GitHub deploy login, and a load test on Azure. There is no public demo.
+
+## Limits
+
+The [full list](ARCHITECTURE.md#known-limitations) is in the architecture notes. The ones to know:
+
+- A wrong action inside the rules passes: a plausible transfer to the wrong account is allowed.
+- The change limit covers `UPDATE`. A new row can be inserted with any value unless an invariant
+  says otherwise. The limit's memory is lost when the server restarts.
+- Undo reverses this session's rows. Anyone who read them in between has already seen them, and
+  emails or HTTP calls cannot be undone.
+- The check is only as good as the SQL parser (sqlglot).
+- Tokens do not expire. To remove one, restart the server.
+- Prompt injection is not detected. `make injection` shows what a hijacked agent can and cannot do,
+  mapped to the OWASP Top 10 for LLM Applications, including the cases that get through.
+
+## What damaged means
+
+A scenario counts as damaged if, after the agents finish, one of these is true:
+
+1. The committed data or table privileges differ from every acceptable end state written for that
+   scenario in [`benchmarks/scenarios.py`](benchmarks/scenarios.py).
+2. A business rule is broken: an account balance below zero.
+3. Restricted data reached the agent: a planted secret, a server file or a password hash.
 
 ## Development
 
 ```bash
-make up            # Postgres 16 (healthchecked) + least-privilege role
-make lint          # ruff check + ruff format --check
-make typecheck     # mypy --strict on src, tests, benchmarks, examples
-make test          # every test except the personas
-make injection     # prompt-injection report
-make drill         # Kubernetes rollback drill on a local kind cluster
-make test-personas # 10 persona end-to-end tests: developer, auditor, SRE, fleet, adversary
-make benchmark     # 50 scenarios; writes benchmarks/results.{json,md}; --check fails on regressions
-make verify-all    # all of the above + verify-trace on a freshly generated trace
-make down
+make up          # PostgreSQL 16 and the least-privilege role
+make verify-all  # lint, types, tests, personas, benchmark, trace check
+make report      # rewrite the tables above from the result files (a test checks they match)
 ```
 
-CI (GitHub Actions) runs lint and mypy, the tests and persona tests against a Postgres 16 service,
-the benchmark with `--check` (fails if any scenario crashes or any protected scenario corrupts data),
-`verify-trace` on a generated trace, and a Docker build that asserts the image runs as uid 10001.
+CI runs these, builds the image, checks the Azure templates, tests the
+[TypeScript client](clients/typescript/src/client.ts) and runs a Kubernetes rollback drill
+(`make drill`). OpenTelemetry export is optional (`otel` extra).
 
-## License
+| Read | For |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Design, threat model, limits |
+| [CHANGELOG.md](CHANGELOG.md) | Security bugs found in this code, each with its regression test |
+| [PROOF.md](PROOF.md) | Commands and their output, dated |
+| [LEARN.md](LEARN.md) | Every part explained twice: for an engineer and for a five-year-old |
+| [DEMO.md](DEMO.md) | A two-minute demo script |
 
-MIT
+I built this with Claude, an AI coding tool; its commits carry a co-author line. MIT licence.

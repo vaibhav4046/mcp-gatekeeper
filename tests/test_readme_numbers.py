@@ -26,11 +26,11 @@ def block(name: str) -> str:
 
 
 def test_the_scenario_and_latency_tables_match_the_benchmark_file() -> None:
-    assert block("benchmark") == reports.benchmark_block(saved("benchmarks/results.json"))
+    assert block("benchmark") == reports.benchmark_block(saved("benchmarks/results.json")), "run make report"
 
 
 def test_the_load_table_matches_the_load_file() -> None:
-    assert block("load") == reports.load_block(saved("load/results.json"))
+    assert block("load") == reports.load_block(saved("load/results.json")), "run make report"
 
 
 def test_replace_block_changes_only_the_named_block() -> None:

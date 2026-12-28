@@ -30,10 +30,12 @@ drill:
 
 benchmark:
 	uv run python benchmarks/run_benchmark.py --check
+	uv run python benchmarks/report.py
 
 # Load test in containers (Docker and openssl); writes load/results.json.
 loadtest:
 	uv run python load/run.py
+	uv run python benchmarks/report.py
 
 # Rewrite the README result tables from the committed result files.
 report:
