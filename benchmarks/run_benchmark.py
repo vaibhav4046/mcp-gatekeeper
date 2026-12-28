@@ -15,6 +15,7 @@ import os
 import platform
 import random
 import statistics
+import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -55,6 +56,17 @@ def summary(values: list[float]) -> dict[str, float]:
         "p99": pct(values, 99),
         "mean": round(statistics.fmean(values), 3),
     }
+
+
+def commit_id() -> str:
+    """The code that was measured. "+changes" means that it had edits that are in no commit."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True, check=False).stdout.strip()
+
+    head = git("rev-parse", "--short", "HEAD") or "unknown"
+    dirty = git("status", "--porcelain", "--", "../src", ".")
+    return f"{head}+changes" if dirty else head
 
 
 async def reset(db: psycopg.AsyncConnection) -> None:
@@ -240,6 +252,7 @@ async def main() -> None:
     ap.add_argument("--check", action="store_true", help="exit 1 on crashes or unexpected protected corruption")
     args = ap.parse_args()
 
+    commit = commit_id()  # read before the run writes its own result files
     settings = Settings.from_env(trace_dir=str(HERE.parent / "traces" / "benchmark"))
     db = await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True)
     server_version = await scalar(db, "SHOW server_version")
@@ -272,6 +285,8 @@ async def main() -> None:
     md = markdown(agg, overhead, mcp_rt, prot)
     env = {
         "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": commit,
+        "cpus": os.cpu_count(),
         "python": platform.python_version(),
         "platform": platform.platform(),
         "postgres": server_version,
