@@ -150,7 +150,9 @@ A stopped database starts again by itself after 7 days.
 - The start-up check refuses a `SECURITY DEFINER` function that the app role can execute. It was not
   run on Azure. If Azure puts such a function in the database, the app does not start and names it.
 - One replica. Sessions live in memory, so a restart or scale to zero ends them.
-- One token stands for one agent. Run a second deployment for a second agent.
+- The template sets one token, so one agent. The server can take more (`GATEKEEPER_AGENT_TOKENS`),
+  but the template does not pass them, and that has not run on Azure.
+- The run above was at commit `ca5344e`. Later changes to the server have not run on Azure.
 - The request limit (1,200 a minute) counts only requests with the token. Use `allowedIps` to
   allow only your own address: `-p allowedIps='["203.0.113.7/32"]'`.
 - The database accepts connections from inside Azure (not only from this app). A private network

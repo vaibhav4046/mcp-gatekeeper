@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlglot import exp
 
 DEFAULT_DATABASE_URL = "postgresql://gatekeeper:gatekeeper@localhost:5432/gatekeeper"
+MIN_TOKEN_LENGTH = 32
 
 # Functions that read the server filesystem, change settings, open connections, or stall a
 # backend. Every function whose name starts with "pg_" is denied as well, unless a role lists
@@ -108,7 +109,10 @@ class Invariant(_Strict):
 
 
 class ChangeLimit(_Strict):
-    """Largest allowed change of a numeric column per UPDATE row (checked after the write)."""
+    """Largest net change of a numeric column on one row by one agent (checked after each UPDATE).
+
+    It holds for one statement, and for the sum of an agent's statements within limits.change_window_s.
+    """
 
     table: str
     column: str
@@ -124,6 +128,7 @@ class Limits(_Strict):
     statement_timeout_ms: int = 5000
     lock_timeout_ms: int = 2000
     session_idle_timeout_s: float = 300.0
+    change_window_s: float = Field(default=3600.0, gt=0)  # change limits add up over this long
     compensate_on_trip: bool = True  # undo this session's committed writes when the breaker trips
 
 
@@ -211,6 +216,7 @@ limits:
   statement_timeout_ms: 5000
   lock_timeout_ms: 2000
   session_idle_timeout_s: 300
+  change_window_s: 3600
   compensate_on_trip: true
 """
 
@@ -230,10 +236,41 @@ class Settings(BaseModel):
     pool_min: int = 2
     pool_max: int = 50
     session_acquire_timeout_s: float = 10.0
-    auth_token: str | None = Field(default=None, repr=False)  # required to serve over HTTP
+    auth_token: str | None = Field(default=None, repr=False)  # HTTP token of this server's own agent
+    agent_tokens: str | None = Field(default=None, repr=False)  # more HTTP callers: "agent=token,agent=token"
     rate_limit_per_minute: int = Field(default=1200, ge=0)  # HTTP requests with the token; 0 is no limit
     require_db_tls: bool = False  # refuse to serve unless the database certificate is verified
     audit_to_logs: bool = False  # also send every trace line to the log, so it outlives the container
+
+    def http_secrets(self) -> list[str]:
+        """Every HTTP token as written, valid or not, for redaction."""
+        entries = (self.agent_tokens or "").split(",")
+        return [t for t in (self.auth_token, *(e.rpartition("=")[2].strip() for e in entries)) if t]
+
+    def token_agents(self) -> dict[str, str]:
+        """HTTP token -> the agent it stands for. Raises ValueError, never quoting a token."""
+        pairs: list[tuple[str, str]] = []
+        if self.auth_token:
+            pairs.append((self.agent or self.policy.default_agent, self.auth_token))
+        entries = [e.strip() for e in (self.agent_tokens or "").split(",") if e.strip()]
+        for number, entry in enumerate(entries, start=1):
+            agent, equals, token = (part.strip() for part in entry.partition("="))
+            if not (agent and equals and token):
+                raise ValueError(f"GATEKEEPER_AGENT_TOKENS entry {number} is not agent=token")
+            pairs.append((agent, token))
+        out: dict[str, str] = {}
+        for agent, token in pairs:
+            if agent not in self.policy.agents:
+                # no name in the message: a swapped pair would put the token there
+                raise ValueError("an agent in GATEKEEPER_AGENT_TOKENS is not in the policy")
+            if len(token) < MIN_TOKEN_LENGTH:
+                raise ValueError(f"the token of agent {agent!r} needs at least {MIN_TOKEN_LENGTH} characters")
+            if token in out:
+                raise ValueError(f"agents {out[token]!r} and {agent!r} have the same token")
+            if agent in out.values():
+                raise ValueError(f"agent {agent!r} has more than one token")
+            out[token] = agent
+        return out
 
     @classmethod
     def from_env(cls, **overrides: object) -> Settings:
@@ -250,6 +287,7 @@ class Settings(BaseModel):
             values["policy"] = Policy.load(policy_path)
         for name, field in (
             ("GATEKEEPER_AUTH_TOKEN", "auth_token"),
+            ("GATEKEEPER_AGENT_TOKENS", "agent_tokens"),
             ("GATEKEEPER_RATE_LIMIT_PER_MINUTE", "rate_limit_per_minute"),
             ("GATEKEEPER_POOL_MIN", "pool_min"),
             ("GATEKEEPER_POOL_MAX", "pool_max"),

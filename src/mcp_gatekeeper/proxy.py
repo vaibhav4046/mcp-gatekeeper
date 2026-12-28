@@ -37,6 +37,7 @@ from . import policy as pol
 from .audit import AuditLog, Redactor
 from .breaker import CircuitBreaker
 from .config import Limits, Settings
+from .ledger import Change, ChangeLedger, RowKey
 from .rollback import Session, SessionState, UndoEntry, compensate
 from .telemetry import observed
 from .verifier import Check, VerifyResult, verify_write
@@ -118,6 +119,7 @@ class Gatekeeper:
         self.p = settings.policy
         self.redactor = redactor or Redactor()
         self.sessions: dict[str, Session] = {}
+        self.ledger = ChangeLedger(self.p.limits.change_window_s)
         self._known_tables: frozenset[str] | None = None
         self._versioned: frozenset[str] = frozenset()
         self._pks: dict[str, str] = {}
@@ -133,6 +135,7 @@ class Gatekeeper:
         )
         await pool.open(wait=True)
         known = [*await _secret_values(pool), *filter(None, [settings.auth_token, settings.audit_key])]
+        known += settings.http_secrets()  # not validated here: stdio never uses them
         gk = cls(pool, settings, Redactor(known))
         await gk.refresh_schema()
         return gk
@@ -180,9 +183,8 @@ class Gatekeeper:
         async with self._returned_on_failure(conn):
             await conn.set_read_only(role.kind == "read_only")  # BEGIN ... READ ONLY on every transaction
             audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key, self.s.audit_to_logs)
-        sess = Session(
-            sid, conn, CircuitBreaker(self.p.limits), audit, agent or self.s.agent or self.p.default_agent, role_name, role
-        )
+        name = agent or self.s.agent or self.p.default_agent
+        sess = Session(sid, conn, CircuitBreaker(self.p.limits), audit, name, role_name, role, self.ledger)
         self.sessions[sid] = sess
         audit.write({"event": "begin_session", "verdict": "OK", "agent": sess.agent, "role": role_name})
         return Result(verdict=Verdict.OK, session_id=sid, session_state=sess.state, role=role_name)
@@ -215,8 +217,7 @@ class Gatekeeper:
         if sess.conn is None:
             return
         conn, sess.conn = sess.conn, None
-        sess.failed_writes.clear()  # what was not committed is gone
-        sess.pending_undo.clear()
+        sess.forget_open_work()
         try:
             await conn.rollback()  # a no-op after commit; never hand back an open transaction
             await conn.set_read_only(False)
@@ -235,6 +236,8 @@ class Gatekeeper:
             sess.audit.write({"event": "compensation", "verdict": "OK" if ok else "FAILED", "reason": detail})
             if ok:
                 sess.committed_undo.clear()
+                self.ledger.discard(sess.committed_changes)
+                sess.committed_changes.clear()
             note = f"{reason}; compensation: {detail}"
         await self._release(sess)  # a halted session never runs SQL again
         log.warning("session %s halted: %s", sess.id, self.redactor.text(note))
@@ -261,17 +264,18 @@ class Gatekeeper:
             await self.close_session(sid)
         return stale
 
-    def _get(self, session_id: str) -> Session | None:
+    def _get(self, session_id: str, caller: str | None) -> Session | None:
+        """The session, if it exists and belongs to the caller. None as caller: stdio or tests, one identity."""
         sess = self.sessions.get(session_id)
-        if sess is None:
+        if sess is None or (caller is not None and sess.agent != caller):
             return None
         sess.last_used = time.monotonic()
         return sess
 
     @observed("commit_session")
-    async def commit_session(self, session_id: str) -> Result:
+    async def commit_session(self, session_id: str, caller: str | None = None) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
@@ -321,9 +325,9 @@ class Gatekeeper:
         return res
 
     @observed("rollback_session")
-    async def rollback_session(self, session_id: str) -> Result:
+    async def rollback_session(self, session_id: str, caller: str | None = None) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
@@ -347,19 +351,25 @@ class Gatekeeper:
     def trace_path(self, session_id: str) -> Path:
         return Path(self.s.trace_dir) / f"{session_id}.jsonl"
 
-    def get_trace(self, session_id: str) -> list[dict[str, Any]] | None:
+    def get_trace(self, session_id: str, caller: str | None = None) -> list[dict[str, Any]] | None:
         if not all(c in "0123456789abcdef" for c in session_id) or not session_id:
             return None
         path = self.trace_path(session_id)
         if not path.exists():
             return None
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        # the first line names the owner, also for a session that is closed
+        if caller is not None and (not events or events[0].get("agent") != caller):
+            return None
+        return events
 
     # ------------------------------------------------------------------ execute
     @observed("execute_sql")
-    async def execute_sql(self, session_id: str, sql_text: str, expected_version: int | None = None) -> Result:
+    async def execute_sql(
+        self, session_id: str, sql_text: str, expected_version: int | None = None, caller: str | None = None
+    ) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id, reason="begin_session first")
         async with sess.lock:
@@ -454,10 +464,11 @@ class Gatekeeper:
             sp = await sess.savepoint()
             if self.s.hash_state:
                 pre = await sess.state_hash(hash_tables)
-            ok, undo = await self._run_statement(sess, pr, sql_text, expected_version, sp, fp)
+            ok, undo, changes = await self._run_statement(sess, pr, sql_text, expected_version, sp, fp)
             db_ms = ok.db_ms
             await sess.release(sp)
             sess.pending_undo.extend(undo)
+            sess.count(changes)
             if pr.is_ddl:
                 sess.ran_ddl = True
             if self.s.hash_state:
@@ -480,13 +491,14 @@ class Gatekeeper:
 
     async def _run_statement(
         self, sess: Session, pr: pol.PolicyResult, sql_text: str, expected_version: int | None, sp: str, fp: str
-    ) -> tuple[Result, list[UndoEntry]]:
-        """Run one statement after its savepoint. Refusals raise _Abort; success returns (result, undo)."""
+    ) -> tuple[Result, list[UndoEntry], list[Change]]:
+        """Run one statement after its savepoint. Refusals raise _Abort; success returns (result, undo, changes)."""
         sid, conn, stmt = sess.id, sess.db, pr.statement
         final_sql = sql_text
         verified: VerifyResult | None = None
         table = ""
         undo: list[UndoEntry] = []
+        changes: list[Change] = []
         key_mode = ""  # "": agent's statement as is; "hidden": we added RETURNING; "extra": appended to agent's RETURNING
         if isinstance(stmt, (exp.Update, exp.Delete)):
             table = pol.table_name(stmt.this)
@@ -542,11 +554,14 @@ class Gatekeeper:
             else:
                 async with conn.cursor(row_factory=dict_row) as cur:
                     await cur.execute(final_sql)
-                    if key_mode:
+                    rowcount = cur.rowcount
+                    over_cap = isinstance(stmt, exp.Insert) and rowcount > sess.role.max_rows_per_write
+                    if over_cap:
+                        rows = None  # refused below: nothing of it goes back to the agent
+                    elif key_mode:
                         rows = await cur.fetchall()  # every key is needed for undo
                     else:
                         rows = await cur.fetchmany(self.s.max_result_rows) if cur.description else None
-                    rowcount = cur.rowcount
         except psycopg.Error as e:
             db_ms = _ms(t_db)
             await sess.rollback_to(sp)
@@ -557,6 +572,17 @@ class Gatekeeper:
             raise _Abort(await self._trip_or(sess, sess.breaker.record_failure(pol.fingerprint(fp)), res)) from None
         db_ms = _ms(t_db)
 
+        if isinstance(stmt, exp.Insert) and rowcount > sess.role.max_rows_per_write:
+            # An INSERT has no WHERE to probe first, so it is counted after it ran and then undone.
+            await sess.rollback_to(sp)
+            res = Result(
+                verdict=Verdict.POLICY_BLOCKED,
+                session_id=sid,
+                rule_id=Check.BLAST_RADIUS,
+                reason=f"insert adds more than {sess.role.max_rows_per_write} rows",
+                db_ms=db_ms,
+            )
+            raise _Abort(await self._violation(sess, res, True))
         if key_mode and rows is not None:
             pk = self._pks[table]
             for r in rows:
@@ -574,7 +600,9 @@ class Gatekeeper:
                 )
                 raise _Abort(await self._violation(sess, res, True))
             undo = self._undo_for(stmt, table, verified)
-            breach = await self._change_limit_breach(sess, table, verified) if isinstance(stmt, exp.Update) else None
+            breach = None
+            if isinstance(stmt, exp.Update):
+                breach, changes = await self._change_limits(sess, table, verified)
             if breach:
                 await sess.rollback_to(sp)
                 res = Result(verdict=Verdict.POLICY_BLOCKED, session_id=sid, rule_id="CHANGE_LIMIT_EXCEEDED", reason=breach)
@@ -593,7 +621,7 @@ class Gatekeeper:
         ok = Result(
             verdict=Verdict.OK, session_id=sid, reason=note, rows=rows, rowcount=rowcount, role=sess.role_name, db_ms=db_ms
         )
-        return ok, undo
+        return ok, undo, changes
 
     def _insert_with_keys(self, stmt: exp.Insert, table: str) -> tuple[str, str]:
         """Add RETURNING pk (and version) so the insert can be undone; hide them from the agent."""
@@ -624,7 +652,9 @@ class Gatekeeper:
             out.append(UndoEntry(kind, table, pk, row[pk], row, after))  # type: ignore[arg-type]
         return out
 
-    async def _change_limit_breach(self, sess: Session, table: str, verified: VerifyResult) -> str | None:
+    async def _change_limits(self, sess: Session, table: str, verified: VerifyResult) -> tuple[str | None, list[Change]]:
+        """Why this UPDATE breaks a limit (or None), and the row changes to count if it does not."""
+        changes: dict[RowKey, Change] = {}  # by row: a join can return the same row more than once
         limits = [c for c in self.p.change_limits if c.table == table]
         for lim in limits:
             keys = [r[lim.primary_key] for r in verified.before if lim.primary_key in r]
@@ -639,14 +669,25 @@ class Gatekeeper:
             for r in verified.before:
                 key = r.get(lim.primary_key)
                 if key is not None and key not in now:  # the row moved, so the limit cannot be checked
-                    return f"{table}.{lim.primary_key} changed; the {lim.column} limit cannot be checked"
+                    return f"{table}.{lim.primary_key} changed; the {lim.column} limit cannot be checked", []
                 old, new = r.get(lim.column), now.get(key)
                 if old is None or new is None:
                     continue
-                delta = abs(Decimal(str(new)) - Decimal(str(old)))
-                if delta > Decimal(str(lim.max_abs_delta)):
-                    return f"{table}.{lim.column} changed by {delta} on one row; limit is {lim.max_abs_delta}"
-        return None
+                delta = Decimal(str(new)) - Decimal(str(old))
+                cap = Decimal(str(lim.max_abs_delta))
+                if abs(delta) > cap:
+                    return f"{table}.{lim.column} changed by {abs(delta)} on one row; limit is {lim.max_abs_delta}", []
+                row: RowKey = (sess.agent, table, lim.column, str(key))
+                total = self.ledger.net(row) + delta
+                if abs(total) > cap:
+                    reason = (
+                        f"{table}.{lim.column} on one row would have changed by {abs(total)} in total within "
+                        f"{self.ledger.window_s:g} s; limit is {lim.max_abs_delta}"
+                    )
+                    return reason, []
+                if delta:
+                    changes[row] = Change(row, delta)
+        return None, list(changes.values())
 
     async def _check_invariants(self, sess: Session, tables: frozenset[str]) -> str | None:
         for inv in self.p.invariants:

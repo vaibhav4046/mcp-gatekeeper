@@ -15,6 +15,7 @@ from psycopg import AsyncConnection, Error, sql
 from .audit import AuditLog
 from .breaker import CircuitBreaker
 from .config import Role
+from .ledger import Change, ChangeLedger
 
 
 class SessionState(StrEnum):
@@ -48,6 +49,7 @@ class Session:
         agent: str,
         role_name: str,
         role: Role,
+        ledger: ChangeLedger,
     ) -> None:
         self.id = session_id
         self.conn: AsyncConnection[Any] | None = conn
@@ -61,6 +63,9 @@ class Session:
         self.failed_writes: list[str] = []  # failed mutating steps in the current transaction
         self.pending_undo: list[UndoEntry] = []  # changes in the open transaction
         self.committed_undo: list[UndoEntry] = []  # changes this session already committed
+        self.ledger = ledger  # shared by every session: the change limits add up across them
+        self.pending_changes: list[Change] = []
+        self.committed_changes: list[Change] = []
         self.last_used = time.monotonic()
         self.ran_ddl = False
         self.cancelled = False  # a cancelled call aborted the transaction
@@ -90,11 +95,29 @@ class Session:
         # would skip the release of the pool slot.
         with contextlib.suppress(Error):
             await self.db.rollback()
+        self.forget_open_work()
+
+    def forget_open_work(self) -> None:
+        """What was not committed is gone: forget its failed steps, undo entries and counted changes."""
         self.failed_writes.clear()
         self.pending_undo.clear()
+        self.ledger.discard(self.pending_changes)
+        self.pending_changes.clear()
+
+    def count(self, changes: list[Change]) -> None:
+        self.ledger.add(changes)
+        self.pending_changes.extend(changes)
 
     async def commit(self) -> None:
-        await self.db.commit()
+        # Moved before the COMMIT: if the call is cancelled the result is unknown, so the changes
+        # stay counted. A COMMIT that fails takes them out again.
+        changes, self.pending_changes = self.pending_changes, []
+        try:
+            await self.db.commit()
+        except Error:
+            self.ledger.discard(changes)
+            raise
+        self.committed_changes.extend(changes)
         self.failed_writes.clear()
         self.committed_undo.extend(self.pending_undo)
         self.pending_undo.clear()

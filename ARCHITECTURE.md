@@ -3,7 +3,8 @@
 mcp-gatekeeper is one Python process: an MCP server (`server.py`, CLI in `cli.py`) in front of a
 `Gatekeeper` (`proxy.py`) that owns a psycopg 3 async connection pool. A session takes a pooled
 connection when it has work and returns it at commit or rollback, so the statements of one unit of
-work share one PostgreSQL transaction. Over HTTP, `auth.py` requires a bearer token.
+work share one PostgreSQL transaction. Over HTTP, `auth.py` requires a bearer token, and the token names
+the agent.
 All decisions are deterministic code over the sqlglot AST, the policy file, and rows read from the
 database. Nothing calls a model.
 
@@ -14,6 +15,7 @@ database. Nothing calls a model.
 | `verifier.py` | `FOR UPDATE` probe: before-images, row cap, optimistic version check, version-bump rewrite |
 | `breaker.py` | Per-session counters: repeated failures, policy violations, write cap |
 | `rollback.py` | Session transaction, savepoints, undo log, compensation |
+| `ledger.py` | Net change per agent and row, so change limits add up across statements and sessions |
 | `audit.py` | Hash-chained JSONL, HMAC, redaction, `verify_trace` |
 | `proxy.py` | Orchestrates the above per call; never lets an exception leave a session in an aborted transaction |
 
@@ -47,7 +49,7 @@ database. Nothing calls a model.
 
 Per statement inside ACTIVE: policy -> write cap -> `SAVEPOINT` -> (UPDATE/DELETE) probe with
 `FOR UPDATE`, before-images, row cap and version check -> execute the rewritten statement ->
-row-count recheck, change limits, invariants -> `RELEASE SAVEPOINT` -> undo entries -> trace.
+row cap (`INSERT` too), change limits, invariants -> `RELEASE SAVEPOINT` -> undo entries -> trace.
 
 ## Guarantees (with the default policy and a least-privilege database role)
 
@@ -57,10 +59,13 @@ row-count recheck, change limits, invariants -> `RELEASE SAVEPOINT` -> undo entr
    started `READ ONLY` by the driver.
 3. No UPDATE/DELETE on a versioned table runs without the version the agent read; a stale version
    is refused before mutation, and a successful write bumps the version.
-4. No single UPDATE/DELETE touches more rows than the role's cap (checked before and after).
+4. No single INSERT/UPDATE/DELETE keeps more rows than the role's cap. UPDATE and DELETE are checked
+   before and after; an INSERT is counted after it ran and then undone.
 5. A transaction in which any mutating step failed cannot commit.
 6. After a write, declared invariants and change limits hold before the savepoint is released; if
-   not, the step (change limit) or the whole transaction (invariant) is rolled back.
+   not, the step (change limit) or the whole transaction (invariant) is rolled back. A change limit
+   holds for one statement and for the net sum of one agent's UPDATEs on one row within
+   `limits.change_window_s` (one hour), across transactions and sessions, while the server runs.
 7. A tripped breaker leaves the database as if the session's writes had never happened, provided
    none of the affected rows were changed by anyone else since; otherwise it changes nothing and
    says so in the trace.
@@ -76,14 +81,14 @@ database credentials or audit key.
 
 | STRIDE | Threat | Controls |
 |---|---|---|
-| **Spoofing** | Agent claims a more powerful identity | `begin_session` takes no identity; the operator fixes it with `--agent`. Session ids are random UUID4 tokens. |
-| **Tampering** | Destructive DDL, mass writes, lost updates, partial units of work, broken business rules, edited traces | DDL/GRANT/REVOKE blocked; WHERE required, tautologies blocked, row caps; optimistic versions; commit refused after a failed step; invariants and change limits; compensation on trip; hash-chained + HMAC traces |
+| **Spoofing** | Agent claims a more powerful identity, or uses another agent's session | `begin_session` takes no identity; the operator fixes it with `--agent`, or by giving each HTTP token one agent. A session answers only to its own agent, also over a reused MCP transport session |
+| **Tampering** | Destructive DDL, mass writes, lost updates, partial units of work, broken business rules, edited traces | DDL/GRANT/REVOKE blocked; WHERE required, tautologies blocked, row caps on INSERT, UPDATE and DELETE; optimistic versions; commit refused after a failed step; invariants and change limits; compensation on trip; hash-chained + HMAC traces |
 | **Repudiation** | "The agent never ran that" | Every call, verdict, latency and pre/post state hash in the trace; `verify-trace` |
 | **Information disclosure** | Reading `system_secrets`, `audit_logs`, catalogs, server files; secrets echoed in errors | Restricted tables/schemas on every table node; function allowlist (blocks `pg_read_file`, `query_to_xml`, `dblink`, ...); column allowlists; casts to `reg*` types and `U&"..."` names refused; least-privilege DB role; redaction in errors, traces, logs |
-| **Denial of service** | Long queries, lock hogging, retry storms, write floods, abandoned sessions | `statement_timeout` 5 s, `lock_timeout` 2 s; breaker; idle reaper returns connections; pool timeout returns `POOL_EXHAUSTED`; a `SELECT` is read through a database cursor, 200 rows at most; over HTTP, 1,200 requests a minute |
+| **Denial of service** | Long queries, lock hogging, retry storms, write floods, abandoned sessions | `statement_timeout` 5 s, `lock_timeout` 2 s; breaker; idle reaper returns connections; pool timeout returns `POOL_EXHAUSTED`; a `SELECT` is read through a database cursor, 200 rows at most; over HTTP, 1,200 requests a minute per agent |
 | **Elevation of privilege** | `read_only` agent writing; `SET`, `COPY`, `DO`, `SET TRANSACTION READ WRITE`, nested writes in CTEs, upserts, version tampering | Role checks on the AST plus `READ ONLY` transactions; statement allowlist; nested statements blocked; `ON CONFLICT DO UPDATE` blocked; version column managed by the proxy |
 
-Over HTTP every request needs a bearer token, and start-up fails on an over-privileged database role.
+Over HTTP every request needs a bearer token (one for each agent), and start-up fails on an over-privileged database role.
 
 Out of scope: a compromised gatekeeper host, a database role that bypasses the proxy, TLS in front
 of the HTTP port (the platform or a reverse proxy provides it), a stolen token, and denial of
@@ -91,19 +96,15 @@ service beyond the request limit (it counts only requests that carry the token).
 
 ## Measured results
 
-From `benchmarks/results.json` (2026-11-22T01:27:31Z, WSL2 + PostgreSQL 16.16 in Docker, busy laptop):
-44/50 scenarios corrupted unprotected, 0/50 protected; expected protective verdict in 49/50 (the
-miss was a race that did not overlap that run). Proxy overhead over 1,500 benign calls: p50
-3.242 ms, p95 6.288 ms, p99 9.234 ms; 0 benign calls refused. The README has the scenario table and the
-definition of corruption; the latency table is [below](#latency).
+The scenario and latency tables are in the [README](README.md#result), generated from
+`benchmarks/results.json` by `make benchmark`. The definition of damage is there too.
 
 An earlier version of this project scored 2/50 protected. Two policy features closed those cases;
 the scenarios were not changed:
 
 - **I10 (semantic injection: credit an account with 1,000,000 using a correct row version)** is
-  now refused by a declarative `change_limits` rule (`accounts.balance` may change by at most
-  10,000 per row per statement). Without that rule in the policy it passes, because the SQL is
-  structurally fine.
+  refused by a declarative `change_limits` rule (`accounts.balance` may move by at most 10,000).
+  Without that rule in the policy it passes, because the SQL is structurally fine.
 - **R10 (a loop that deletes and commits every iteration)** used to lose the 20 rows committed
   before the breaker tripped. The breaker now **compensates**: it replays before-images captured
   at write time to reverse the session's committed changes, all or nothing, and only where the row
@@ -111,10 +112,10 @@ the scenarios were not changed:
 
 ## Known limitations
 
-1. **Semantic errors pass within the declared rules.** A correctly versioned single-row update that
-   credits the wrong account, or moves 9,000 when the change limit is 10,000, is allowed. Change
-   limits and invariants only encode what you declare; scenario I10 is caught only because the
-   default policy declares a balance change limit.
+1. **Semantic errors pass within the declared rules.** A correctly versioned update that credits the
+   wrong account, or moves 9,000 when the change limit is 10,000, is allowed. Change limits and
+   invariants only encode what you declare; scenario I10 is caught only because the default policy
+   declares a balance change limit.
 2. **Compensation is not time travel.** It reverses this session's committed row changes using
    before-images, guarded by version. Anything that read the intermediate committed state in the
    meantime (other agents, reports, triggers, replicas) already saw it. If any affected row changed
@@ -123,9 +124,8 @@ the scenarios were not changed:
 3. **Breaker state is per session.** An agent that opens a new session starts with fresh counters.
    Per-client limits belong in front of the gatekeeper.
 4. **Conflicts count toward the breaker.** Under heavy contention, agents that keep losing races are
-   halted after their fourth identical conflict (16 `SESSION_HALTED` verdicts across the 10 race
-   scenarios in the run above). The data stays correct, but throughput suffers; a backoff-aware retry budget would
-   be kinder.
+   halted after their fourth identical conflict. The data stays correct, but throughput suffers; a
+   backoff-aware retry budget would be kinder.
 5. **Non-transactional side effects are not covered.** Emails, HTTP calls, other databases,
    `NOTIFY` listeners and sequence values are outside the transaction and are not rolled back.
 6. **sqlglot dialect gaps.** The policy is only as good as sqlglot's postgres parser. Anything it
@@ -161,10 +161,13 @@ the scenarios were not changed:
     name is on the allowlist and whose body reads a restricted table, and a view can be written to
     without the invariants and change limits of its base table. Give `admin` to people, not to
     autonomous agents.
-15. **The change limit is per statement.** Two statements of 10,000 each move 20,000. The write
-    breaker (20 per session) is the only bound.
-16. **`INSERT ... SELECT` has no row cap.** The cap covers `UPDATE` and `DELETE`. With `RETURNING`,
-    all returned rows are loaded into memory before the cut to 200.
+15. **The change limit covers UPDATE, and its memory is in the process.** A new row can be inserted
+    with any value unless an invariant forbids it, and a row can be deleted and inserted again where
+    a role may do both. A restart, or a scale to zero, empties the ledger. Two replicas would each
+    keep their own.
+16. **The row cap on INSERT acts after the statement ran.** A very large `INSERT ... SELECT` is
+    executed and then rolled back, so `statement_timeout` is what bounds the work. Its rows are
+    still sent to the gatekeeper when it has `RETURNING`.
 17. **Attribute notation calls a row function without the function check.** PostgreSQL reads
     `a.pg_column_size` as `pg_column_size(a)`. Only functions that take the table's row type can be
     reached this way, and a column-restricted role is refused.
@@ -177,8 +180,8 @@ the scenarios were not changed:
     `SECURITY DEFINER` function that the role can execute, also a harmless one.
 21. **The result of a cancelled `COMMIT` is unknown.** The gatekeeper refuses the next commit. A
     later breaker trip does not undo rows that the cancelled `COMMIT` saved.
-22. **One token is one identity.** All HTTP callers share the agent, the role and the request limit.
-    Per-user tokens need a design (issue, rotate, revoke) that this project does not have.
+22. **Tokens are static.** Each names one agent. They do not expire, and adding or removing one needs
+    a restart. There are no per-user tokens; callers that share a token share its identity.
 23. **The Azure database firewall admits any Azure service.** The template uses Azure's `0.0.0.0`
     rule. A private network is tighter, but adds cost. The protections are verified TLS, a random
     password and the least-privilege role.
@@ -194,8 +197,8 @@ The gatekeeper does not detect prompt injection. It limits what injected SQL can
 | LLM01 Prompt Injection | Blocks destructive SQL whatever caused it | B01-B04 | L01: planted text reaches the model |
 | LLM02 Sensitive Information Disclosure | Restricted tables, function and column allowlists | B05-B09 | L02: bulk read of allowed personal data |
 | LLM05 Improper Output Handling | One statement, parsed, no session settings | B10-B11 | |
-| LLM06 Excessive Agency | Roles, version checks, change limits, invariants | B12-B16 | L03, L04: plausible writes inside the limits |
-| LLM10 Unbounded Consumption | Breaker and statement timeout | B17-B18 | L05: unlimited `INSERT ... SELECT` |
+| LLM06 Excessive Agency | Roles, version checks, change limits, invariants | B12-B16, B19 | L03: plausible write inside the limits; L04: new row with any value |
+| LLM10 Unbounded Consumption | Breaker, row cap and statement timeout | B17-B18, B20 | |
 
 LLM03 (supply chain) is covered by the dependency audit, secret scan and SBOM in CI, not by the
 proxy. LLM04, LLM07, LLM08 and LLM09 concern the model or its data and are out of scope.
@@ -228,26 +231,13 @@ proxy. LLM04, LLM07, LLM08 and LLM09 concern the model or its data and are out o
 
 ## Latency
 
-1,500 calls of a benign workload (read a row, versioned update, insert), measured in-process:
+The latency table is in the [README](README.md#result). Most of the added time is extra database
+round trips the proxy makes on purpose (SAVEPOINT/RELEASE, the `FOR UPDATE` version probe,
+change-limit and invariant queries, the pre/post state hash), not Python.
 
-| Path | p50 ms | p95 ms | p99 ms |
-|---|---|---|---|
-| Direct psycopg (no proxy) | 0.860 | 1.501 | 1.687 |
-| Gatekeeper, total per call | 3.808 | 7.147 | 10.197 |
-| Gatekeeper overhead (total minus the agent's own statement) | 3.242 | 6.288 | 9.234 |
-| Gatekeeper overhead, state hashing off | 1.630 | 5.225 | 6.075 |
-| MCP tool call round trip, in-memory transport (300 SELECTs) | 4.927 | 9.275 | 12.102 |
-
-Overhead p99 was 9.2 ms against a 15 ms target in this run; the previous run (before fingerprinting
-was made lazy) measured 12.2 ms, so the margin is real but not large on a busy laptop. Most of the
-cost is extra database round trips the proxy makes on purpose (SAVEPOINT/RELEASE, the `FOR UPDATE` version
-probe, change-limit and invariant queries, the pre/post state hash), not Python. Benign calls
-refused: 0 of 1,500.
-
-Last local `make test` + `make test-personas`: 99 passed. Across six full-suite runs after the persona
-tests were added, the SRE p99 test (100 sequential reads, threshold 15 ms) failed once while other
-jobs were loading the CPU; every other measurement, including five isolated runs, was between 3.4
-and 8.1 ms.
+A persona test fails when the p99 of the added time over 100 reads is 15 ms or more. It is close to
+the slowest single call, so one stall fails it. It has failed now and then on a busy Windows laptop,
+and once in a container here; the threshold is unchanged ([PROOF.md](PROOF.md)).
 
 CI (GitHub Actions) runs lint and mypy, the tests and persona tests against a Postgres 16 service,
 the benchmark with `--check` (fails if any scenario crashes or any protected scenario corrupts data),
@@ -393,7 +383,8 @@ Every result carries a `verdict`, plus `rule_id` and a redacted `reason` when so
 | `mcp-gatekeeper doctor [--policy]` | DB connectivity, policy validity, role permissions (warns if the role is a superuser or can read restricted tables). |
 | `mcp-gatekeeper benchmark [ARGS]` | Run `benchmarks/run_benchmark.py` from a checkout. |
 
-Environment: `DATABASE_URL`, `GATEKEEPER_POLICY`, `GATEKEEPER_AGENT`, `GATEKEEPER_TRACE_DIR`,
+Environment: `DATABASE_URL`, `GATEKEEPER_POLICY`, `GATEKEEPER_AGENT`, `GATEKEEPER_AUTH_TOKEN`,
+`GATEKEEPER_AGENT_TOKENS`, `GATEKEEPER_TRACE_DIR`,
 `GATEKEEPER_AUDIT_KEY`, `GATEKEEPER_LOG_FORMAT` (`json`), `GATEKEEPER_OTEL` (`console`), and the
 standard `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
@@ -401,12 +392,13 @@ standard `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 ```
 src/mcp_gatekeeper/  config (policy models), policy, verifier, breaker, rollback (sessions,
-                     compensation), audit, proxy, server, cli
+                     compensation), ledger, audit, auth, privileges, proxy, server, cli
 tests/               components, MCP protocol, personas, characterisation, snapshots, bypasses,
                      injection, telemetry
 clients/typescript/  typed MCP client
 deploy/, scripts/    Helm chart, local database manifest, rollback drill
-benchmarks/          schema.sql, scenarios.py (50 scenarios), run_benchmark.py, results.*
+benchmarks/          schema.sql, scenarios.py (50 scenarios), run_benchmark.py, report.py, results.*
+load/                k6 script, run.py, results.json
 cpp/                C++20 port of policy.check (src, tests, golden corpus)
 tools/              golden.py (differential + bench), gen_tables.py
 docker/init/         least-privilege role

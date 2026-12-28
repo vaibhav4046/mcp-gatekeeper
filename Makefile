@@ -1,4 +1,4 @@
-.PHONY: up down lint typecheck test test-personas injection benchmark demo verify-trace verify-all drill
+.PHONY: up down lint typecheck test test-personas injection benchmark loadtest report demo verify-trace verify-all drill
 
 up:
 	docker compose up -d --wait postgres
@@ -12,6 +12,7 @@ lint:
 
 typecheck:
 	uv run mypy src tests benchmarks examples
+	uv run mypy load
 
 test:
 	uv run pytest -q --ignore=tests/test_personas.py
@@ -29,6 +30,16 @@ drill:
 
 benchmark:
 	uv run python benchmarks/run_benchmark.py --check
+	uv run python benchmarks/report.py
+
+# Load test in containers (Docker and openssl); writes load/results.json.
+loadtest:
+	uv run python load/run.py
+	uv run python benchmarks/report.py
+
+# Rewrite the README result tables from the committed result files.
+report:
+	uv run python benchmarks/report.py
 
 demo:
 	GATEKEEPER_TRACE_DIR=traces/demo uv run python examples/demo.py
