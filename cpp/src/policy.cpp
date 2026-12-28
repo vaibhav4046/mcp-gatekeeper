@@ -438,6 +438,16 @@ PolicyResult check(const std::string& sql_text, const Policy& policy, const Role
         }
     }
 
+    if (sql::has_unicode_identifier(sql_text))
+        return block("UNICODE_IDENTIFIER", "names written as U&\"...\" are not allowed", !is_read, tables);
+    // a cast to one of these looks a name or number up in the system catalogs, which are otherwise blocked
+    static const std::set<std::string> kCatalogTypes = {
+        "regclass", "regcollation", "regconfig", "regdictionary", "regnamespace",
+        "regoper", "regoperator", "regproc", "regprocedure", "regrole", "regtype"};
+    for (const auto& r : nodes)
+        if (r.node->kind == K::Func && kCatalogTypes.count(r.node->schema))
+            return block("TYPE_NOT_ALLOWED", "type " + r.node->schema + " reads the system catalogs", !is_read, tables);
+
     if (!is_ddl)
         if (auto b = check_columns(nodes, up, role, tmap)) return finish(std::move(*b));
     for (const Node* w : writes)

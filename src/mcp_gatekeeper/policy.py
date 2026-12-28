@@ -42,6 +42,14 @@ FOREIGN_STATEMENTS: tuple[type[exp.Expr], ...] = (
 
 OPERATOR_NODES: tuple[type[exp.Expr], ...] = (exp.Binary, exp.Unary, exp.Connector, exp.Predicate)
 
+# A cast to one of these looks a name or number up in the system catalogs, which are otherwise blocked.
+CATALOG_TYPES = frozenset(
+    {
+        "regclass", "regcollation", "regconfig", "regdictionary", "regnamespace",
+        "regoper", "regoperator", "regproc", "regprocedure", "regrole", "regtype",
+    }
+)  # fmt: skip
+
 # sqlglot sql_name() of typed functions, plus names of functions sqlglot leaves anonymous.
 DEFAULT_ALLOWED_FUNCTIONS = frozenset(
     {
@@ -139,6 +147,24 @@ def function_name(fn: exp.Func) -> str:
     if isinstance(fn, exp.Anonymous):
         return fn.name.lower()
     return fn.sql_name().lower()
+
+
+def _catalog_type(stmt: exp.Expr) -> str | None:
+    """The first reg* type named anywhere: plain, quoted, pg_catalog-qualified or as an array."""
+    for node in stmt.find_all(exp.DataType, exp.ObjectIdentifier):
+        name = node.sql("postgres").replace('"', "").lower().split("[")[0].rsplit(".", 1)[-1].strip().lstrip("_")
+        if name in CATALOG_TYPES:
+            return name
+    return None
+
+
+def _has_unicode_identifier(sql: str) -> bool:
+    """U&"..." spells a name in escapes. sqlglot reads it as `u & "..."`, so no check would see the real name."""
+    tokens = sqlglot.Dialect.get_or_raise("postgres").tokenize(sql)
+    return any(
+        u.text in ("u", "U") and amp.text == "&" and u.end + 1 == amp.start and sql[amp.end + 1 : amp.end + 2] == '"'
+        for u, amp in zip(tokens, tokens[1:], strict=False)
+    )
 
 
 def _cte_name(cte: exp.Expr) -> str:
@@ -400,6 +426,13 @@ def check(
             return _block(
                 "FUNCTION_NOT_ALLOWED", f"function {fname}() is not on the allowlist", is_write=not is_read, tables=tables
             )
+
+    if _has_unicode_identifier(sql):
+        return _block("UNICODE_IDENTIFIER", 'names written as U&"..." are not allowed', is_write=not is_read, tables=tables)
+    if catalog_type := _catalog_type(stmt):
+        return _block(
+            "TYPE_NOT_ALLOWED", f"type {catalog_type} reads the system catalogs", is_write=not is_read, tables=tables
+        )
 
     if not is_ddl:
         blocked = _check_columns(stmt, role)

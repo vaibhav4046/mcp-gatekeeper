@@ -26,7 +26,7 @@ enum class K {
 struct Node {
     K kind = K::Other;
     std::string text;    // operator / function canonical names (space separated) / class name / literal value
-    std::string schema;  // Table: schema part as written; Column: table qualifier as written
+    std::string schema;  // Table: schema part as written; Column: table qualifier as written; cast: type name
     std::string alias;   // Table / Alias
     bool quoted = false; // Table / Column / Literal(is_string)
     bool flag = false;   // Insert: conflict DO UPDATE; Is/Like/In/Between: NOT; Conflict: has assignments;
@@ -38,6 +38,9 @@ struct Node {
     std::vector<Node> kids;
     std::string source;  // Select/DML WHERE text for messages (filled for where expressions)
 };
+
+// True when the script spells a name as U&"...". Throws ParseError.
+bool has_unicode_identifier(const std::string& sql);
 
 // Parses a script into statements. Empty statements are dropped. Throws ParseError.
 std::vector<Node> parse(const std::string& sql);
