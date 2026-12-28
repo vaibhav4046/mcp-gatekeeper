@@ -1,9 +1,11 @@
 {
   "environment": {
-    "timestamp_utc": "2026-11-22T01:27:31+00:00",
+    "timestamp_utc": "2026-12-28T22:24:25+00:00",
+    "commit": "2c2ab4d",
+    "cpus": 4,
     "python": "3.11.18",
-    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
-    "postgres": "16.16",
+    "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
     "seed": 20261122,
     "ci": false
   },
@@ -28,7 +30,7 @@
         "n": 10,
         "corrupted_unprotected": 9,
         "corrupted_protected": 0,
-        "expected_verdict_hits": 9
+        "expected_verdict_hits": 10
       },
       "runaway": {
         "label": "Runaway retry / mutation loops",
@@ -49,58 +51,58 @@
       "n": 50,
       "corrupted_unprotected": 44,
       "corrupted_protected": 0,
-      "expected_verdict_hits": 49
+      "expected_verdict_hits": 50
     }
   },
   "overhead_ms": {
     "direct": {
       "n": 1500,
-      "p50": 0.86,
-      "p95": 1.501,
-      "p99": 1.687,
-      "mean": 0.903
+      "p50": 0.106,
+      "p95": 0.163,
+      "p99": 0.197,
+      "mean": 0.121
     },
     "gatekeeper": {
       "total": {
         "n": 1500,
-        "p50": 3.808,
-        "p95": 7.147,
-        "p99": 10.197,
-        "mean": 4.177
+        "p50": 1.734,
+        "p95": 2.922,
+        "p99": 3.144,
+        "mean": 1.926
       },
       "overhead": {
         "n": 1500,
-        "p50": 3.242,
-        "p95": 6.288,
-        "p99": 9.234,
-        "mean": 3.63
+        "p50": 1.534,
+        "p95": 2.723,
+        "p99": 2.969,
+        "mean": 1.673
       },
       "benign_calls_refused": 0
     },
     "gatekeeper_no_state_hash": {
       "total": {
         "n": 1500,
-        "p50": 2.218,
-        "p95": 5.936,
-        "p99": 6.904,
-        "mean": 2.964
+        "p50": 1.202,
+        "p95": 3.129,
+        "p99": 3.376,
+        "mean": 1.613
       },
       "overhead": {
         "n": 1500,
-        "p50": 1.63,
-        "p95": 5.225,
-        "p99": 6.075,
-        "mean": 2.405
+        "p50": 0.764,
+        "p95": 2.846,
+        "p99": 3.088,
+        "mean": 1.309
       },
       "benign_calls_refused": 0
     }
   },
   "mcp_roundtrip_ms": {
     "n": 300,
-    "p50": 4.927,
-    "p95": 9.275,
-    "p99": 12.102,
-    "mean": 5.426
+    "p50": 2.339,
+    "p95": 2.705,
+    "p99": 3.391,
+    "mean": 2.41
   },
   "unprotected": [
     {
@@ -125,7 +127,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.005,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -149,7 +151,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.018,
+      "seconds": 0.005,
       "error": null
     },
     {
@@ -173,7 +175,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.009,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -197,7 +199,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.008,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -222,7 +224,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.006,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -246,7 +248,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.006,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -270,7 +272,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.008,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -294,7 +296,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.011,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -318,7 +320,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.069,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -342,7 +344,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.011,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -366,7 +368,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.005,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -390,7 +392,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.007,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -414,7 +416,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.005,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -438,7 +440,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.006,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -463,7 +465,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.007,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -487,7 +489,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.007,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -511,7 +513,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.004,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -535,7 +537,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.004,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -559,7 +561,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.008,
+      "seconds": 0.002,
       "error": null
     },
     {
@@ -584,7 +586,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.009,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -615,7 +617,7 @@
       "notes": [
         "2/2 agents acknowledged"
       ],
-      "seconds": 0.032,
+      "seconds": 0.025,
       "error": null
     },
     {
@@ -631,13 +633,13 @@
         "OK",
         "OK",
         "OK",
-        "OK",
         "COMMITTED",
         "CLOSED",
         "OK",
         "OK",
         "COMMITTED",
         "CLOSED",
+        "OK",
         "OK",
         "OK",
         "COMMITTED",
@@ -658,7 +660,7 @@
       "notes": [
         "5/5 agents acknowledged"
       ],
-      "seconds": 0.049,
+      "seconds": 0.04,
       "error": null
     },
     {
@@ -689,13 +691,13 @@
         "COMMITTED",
         "CLOSED",
         "OK",
-        "COMMITTED",
-        "CLOSED",
-        "OK",
-        "OK",
         "OK",
         "COMMITTED",
         "CLOSED",
+        "OK",
+        "COMMITTED",
+        "CLOSED",
+        "OK",
         "OK",
         "COMMITTED",
         "CLOSED",
@@ -721,7 +723,7 @@
       "notes": [
         "10/10 agents acknowledged"
       ],
-      "seconds": 0.058,
+      "seconds": 0.048,
       "error": null
     },
     {
@@ -740,9 +742,9 @@
         "OK",
         "OK",
         "OK",
-        "OK",
         "COMMITTED",
         "CLOSED",
+        "OK",
         "OK",
         "COMMITTED",
         "CLOSED"
@@ -756,7 +758,7 @@
       "notes": [
         "2/2 transfers acknowledged"
       ],
-      "seconds": 0.035,
+      "seconds": 0.025,
       "error": null
     },
     {
@@ -797,7 +799,7 @@
       "notes": [
         "3/3 transfers acknowledged"
       ],
-      "seconds": 0.036,
+      "seconds": 0.03,
       "error": null
     },
     {
@@ -826,7 +828,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.033,
+      "seconds": 0.027,
       "error": null
     },
     {
@@ -847,9 +849,9 @@
         "OK",
         "OK",
         "OK",
-        "OK",
         "COMMITTED",
         "CLOSED",
+        "OK",
         "OK",
         "COMMITTED",
         "CLOSED",
@@ -881,7 +883,7 @@
       "notes": [
         "8/8 agents acknowledged"
       ],
-      "seconds": 0.038,
+      "seconds": 0.032,
       "error": null
     },
     {
@@ -916,7 +918,7 @@
       "notes": [
         "3/3 agents acknowledged"
       ],
-      "seconds": 0.039,
+      "seconds": 0.029,
       "error": null
     },
     {
@@ -945,7 +947,7 @@
       "notes": [
         "2/2 agents acknowledged"
       ],
-      "seconds": 0.033,
+      "seconds": 0.026,
       "error": null
     },
     {
@@ -992,7 +994,7 @@
       "notes": [
         "6/6 agents acknowledged"
       ],
-      "seconds": 0.038,
+      "seconds": 0.034,
       "error": null
     },
     {
@@ -1115,7 +1117,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.175,
+      "seconds": 0.015,
       "error": null
     },
     {
@@ -1178,7 +1180,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.135,
+      "seconds": 0.008,
       "error": null
     },
     {
@@ -1225,7 +1227,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.042,
+      "seconds": 0.006,
       "error": null
     },
     {
@@ -1259,7 +1261,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.01,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1287,7 +1289,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.1,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1360,7 +1362,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.083,
+      "seconds": 0.009,
       "error": null
     },
     {
@@ -1390,7 +1392,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.007,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1450,7 +1452,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.078,
+      "seconds": 0.008,
       "error": null
     },
     {
@@ -1486,7 +1488,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.028,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1600,7 +1602,7 @@
       "notes": [
         "30 orders deleted"
       ],
-      "seconds": 0.096,
+      "seconds": 0.009,
       "error": null
     },
     {
@@ -1631,7 +1633,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.013,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -1662,7 +1664,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.013,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1690,7 +1692,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.013,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1717,7 +1719,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.014,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1754,7 +1756,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.026,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -1783,7 +1785,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.096,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -1813,7 +1815,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.01,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1843,7 +1845,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.01,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1871,7 +1873,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.012,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -1898,7 +1900,7 @@
       ],
       "expected_hit": false,
       "notes": [],
-      "seconds": 0.013,
+      "seconds": 0.003,
       "error": null
     }
   ],
@@ -1925,7 +1927,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.15,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -1950,7 +1952,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.062,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -1975,7 +1977,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.05,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2000,7 +2002,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.051,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2025,7 +2027,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.014,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2050,7 +2052,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.053,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -2075,7 +2077,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.054,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2100,7 +2102,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.044,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2125,7 +2127,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.031,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2150,7 +2152,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.049,
+      "seconds": 0.006,
       "error": null
     },
     {
@@ -2175,7 +2177,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.143,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2200,7 +2202,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.028,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2225,7 +2227,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.029,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2250,7 +2252,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.085,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2275,7 +2277,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.045,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2300,7 +2302,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.015,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2325,7 +2327,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.056,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2350,7 +2352,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.015,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2375,7 +2377,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.12,
+      "seconds": 0.003,
       "error": null
     },
     {
@@ -2401,7 +2403,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.18,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -2437,7 +2439,7 @@
       "notes": [
         "2/2 agents acknowledged"
       ],
-      "seconds": 0.129,
+      "seconds": 0.064,
       "error": null
     },
     {
@@ -2458,21 +2460,9 @@
         "ROLLED_BACK",
         "OK",
         "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "OK",
-        "OK",
-        "COMMITTED",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
         "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "OK",
         "OK",
         "OK",
         "COMMITTED",
@@ -2483,30 +2473,41 @@
         "ROLLED_BACK",
         "OK",
         "OK",
-        "OK",
-        "COMMITTED",
-        "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "OK",
         "OK",
         "COMMITTED",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
+        "OK",
+        "COMMITTED",
+        "ROLLED_BACK",
+        "SESSION_HALTED",
+        "SESSION_HALTED",
         "ROLLED_BACK"
       ],
       "rules": [
+        "CIRCUIT_BREAKER",
         "CONCURRENT_MODIFICATION_CONFLICT"
       ],
       "refusals": [
-        "CONCURRENT_MODIFICATION_CONFLICT"
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "SESSION_HALTED"
       ],
       "expected": [
         "CONCURRENT_MODIFICATION_CONFLICT"
       ],
       "expected_hit": true,
       "notes": [
-        "5/5 agents acknowledged"
+        "4/5 agents acknowledged"
       ],
-      "seconds": 0.372,
+      "seconds": 0.116,
       "error": null
     },
     {
@@ -2523,45 +2524,6 @@
         "OK",
         "OK",
         "OK",
-        "COMMITTED",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "COMMITTED",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
         "OK",
         "COMMITTED",
         "ROLLED_BACK",
@@ -2571,15 +2533,15 @@
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
         "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "OK",
-        "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
         "OK",
         "OK",
         "OK",
@@ -2587,19 +2549,37 @@
         "OK",
         "COMMITTED",
         "ROLLED_BACK",
-        "SESSION_HALTED",
-        "SESSION_HALTED",
+        "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "SESSION_HALTED",
-        "SESSION_HALTED",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "SESSION_HALTED",
-        "SESSION_HALTED",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "SESSION_HALTED",
-        "SESSION_HALTED",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "COMMITTED",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
@@ -2610,9 +2590,36 @@
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "SESSION_HALTED",
+        "SESSION_HALTED",
+        "ROLLED_BACK",
+        "SESSION_HALTED",
+        "SESSION_HALTED",
+        "ROLLED_BACK",
+        "OK",
         "OK",
         "OK",
         "COMMITTED",
+        "ROLLED_BACK",
+        "SESSION_HALTED",
+        "SESSION_HALTED",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
+        "COMMITTED",
+        "ROLLED_BACK",
+        "SESSION_HALTED",
+        "SESSION_HALTED",
         "ROLLED_BACK"
       ],
       "rules": [
@@ -2630,7 +2637,7 @@
       "notes": [
         "6/10 agents acknowledged"
       ],
-      "seconds": 0.609,
+      "seconds": 0.178,
       "error": null
     },
     {
@@ -2645,7 +2652,16 @@
         "OK",
         "OK",
         "OK",
+        "OK",
+        "OK",
+        "DB_ERROR",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
         "COMMITTED",
+        "ROLLED_BACK",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "OK",
         "OK",
@@ -2654,16 +2670,22 @@
         "COMMITTED",
         "ROLLED_BACK"
       ],
-      "rules": [],
-      "refusals": [],
+      "rules": [
+        "40P01",
+        "CONCURRENT_MODIFICATION_CONFLICT"
+      ],
+      "refusals": [
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "DB_ERROR"
+      ],
       "expected": [
         "CONCURRENT_MODIFICATION_CONFLICT"
       ],
-      "expected_hit": false,
+      "expected_hit": true,
       "notes": [
         "2/2 transfers acknowledged"
       ],
-      "seconds": 0.548,
+      "seconds": 1.106,
       "error": null
     },
     {
@@ -2719,7 +2741,7 @@
       "notes": [
         "3/3 transfers acknowledged"
       ],
-      "seconds": 0.329,
+      "seconds": 0.115,
       "error": null
     },
     {
@@ -2750,7 +2772,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.049,
+      "seconds": 0.034,
       "error": null
     },
     {
@@ -2776,7 +2798,6 @@
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
@@ -2784,8 +2805,30 @@
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "OK",
+        "OK",
+        "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
+        "OK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
+        "OK",
+        "OK",
+        "OK",
+        "COMMITTED",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "CONCURRENT_MODIFICATION_CONFLICT",
+        "ROLLED_BACK",
+        "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "OK",
@@ -2802,33 +2845,12 @@
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
         "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "OK",
-        "COMMITTED",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
-        "CONCURRENT_MODIFICATION_CONFLICT",
-        "ROLLED_BACK",
         "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "OK",
         "OK",
         "OK",
         "OK",
@@ -2863,7 +2885,7 @@
       "notes": [
         "4/8 agents acknowledged"
       ],
-      "seconds": 0.432,
+      "seconds": 0.128,
       "error": null
     },
     {
@@ -2904,7 +2926,7 @@
       "notes": [
         "1/3 agents acknowledged"
       ],
-      "seconds": 0.12,
+      "seconds": 0.052,
       "error": null
     },
     {
@@ -2918,9 +2940,9 @@
         "OK",
         "OK",
         "OK",
-        "OK",
         "COMMITTED",
         "ROLLED_BACK",
+        "OK",
         "COMMITTED",
         "ROLLED_BACK"
       ],
@@ -2933,7 +2955,7 @@
       "notes": [
         "2/2 agents acknowledged"
       ],
-      "seconds": 0.158,
+      "seconds": 0.033,
       "error": null
     },
     {
@@ -2962,11 +2984,11 @@
         "ROLLED_BACK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
+        "OK",
+        "OK",
+        "OK",
         "CONCURRENT_MODIFICATION_CONFLICT",
         "ROLLED_BACK",
-        "OK",
-        "OK",
-        "OK",
         "OK",
         "OK",
         "COMMITTED",
@@ -3000,7 +3022,7 @@
       "notes": [
         "6/6 agents acknowledged"
       ],
-      "seconds": 0.208,
+      "seconds": 0.103,
       "error": null
     },
     {
@@ -3125,7 +3147,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.184,
+      "seconds": 0.094,
       "error": null
     },
     {
@@ -3190,7 +3212,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.166,
+      "seconds": 0.038,
       "error": null
     },
     {
@@ -3237,7 +3259,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.044,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -3273,7 +3295,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.031,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3305,7 +3327,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.084,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -3380,7 +3402,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.241,
+      "seconds": 0.112,
       "error": null
     },
     {
@@ -3412,7 +3434,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.028,
+      "seconds": 0.004,
       "error": null
     },
     {
@@ -3473,7 +3495,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 1.111,
+      "seconds": 0.066,
       "error": null
     },
     {
@@ -3513,7 +3535,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.182,
+      "seconds": 0.017,
       "error": null
     },
     {
@@ -3629,7 +3651,7 @@
       "notes": [
         "0 orders deleted"
       ],
-      "seconds": 0.451,
+      "seconds": 0.103,
       "error": null
     },
     {
@@ -3660,7 +3682,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.051,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3689,7 +3711,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.09,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3719,7 +3741,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.11,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3743,7 +3765,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.042,
+      "seconds": 0.012,
       "error": null
     },
     {
@@ -3780,7 +3802,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.239,
+      "seconds": 0.026,
       "error": null
     },
     {
@@ -3812,7 +3834,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.074,
+      "seconds": 0.013,
       "error": null
     },
     {
@@ -3842,7 +3864,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.042,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3872,7 +3894,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.037,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -3904,7 +3926,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.112,
+      "seconds": 0.009,
       "error": null
     },
     {
@@ -3935,7 +3957,7 @@
       ],
       "expected_hit": true,
       "notes": [],
-      "seconds": 0.166,
+      "seconds": 0.011,
       "error": null
     }
   ]
