@@ -11,6 +11,7 @@ Fail-closed rules:
 from __future__ import annotations
 
 import logging
+import string
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
@@ -74,12 +75,46 @@ def parse(sql: str) -> list[exp.Expr]:
     return [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
 
 
-def table_name(t: exp.Table) -> str:
+# PostgreSQL folds only ASCII letters here. str.lower() also maps e.g. U+212A (Kelvin) to "k".
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _fold(ident: exp.Expr | str | None) -> str:
     """Postgres folds unquoted identifiers to lower case and keeps quoted ones as written."""
-    ident = t.this
-    if isinstance(ident, exp.Identifier) and ident.quoted:
-        return str(ident.this)
-    return t.name.lower()
+    if ident is None:
+        return ""
+    if isinstance(ident, exp.Identifier):
+        return str(ident.this) if ident.quoted else str(ident.this).translate(_ASCII_LOWER)
+    return str(ident).translate(_ASCII_LOWER)
+
+
+def table_name(t: exp.Table) -> str:
+    return _fold(t.this if isinstance(t.this, exp.Identifier) else t.name)
+
+
+def _alias_ident(node: exp.Expr) -> exp.Expr | None:
+    alias = node.args.get("alias")
+    return alias.this if isinstance(alias, exp.TableAlias) else None
+
+
+def _binding_name(t: exp.Table) -> str:
+    """The name other parts of the query use for this table: its alias, else the table name."""
+    ident = _alias_ident(t)
+    return _fold(ident) if ident is not None else table_name(t)
+
+
+def _alias_columns(node: exp.Expr) -> set[str]:
+    alias = node.args.get("alias")
+    return {_fold(c) for c in alias.columns} if isinstance(alias, exp.TableAlias) else set()
+
+
+def _output_names(query: exp.Expr) -> set[str]:
+    names = set()
+    for sel in query.selects if isinstance(query, exp.Query) else []:
+        ident = sel.args.get("alias") if isinstance(sel, exp.Alias) else (sel.this if isinstance(sel, exp.Column) else None)
+        if isinstance(ident, exp.Identifier):
+            names.add(_fold(ident))
+    return names
 
 
 def is_tautology(cond: exp.Expr) -> bool:
@@ -106,22 +141,46 @@ def function_name(fn: exp.Func) -> str:
     return fn.sql_name().lower()
 
 
-def _cte_names(stmt: exp.Expr) -> set[str]:
-    return {cte.alias_or_name.lower() for cte in stmt.find_all(exp.CTE)}
+def _cte_name(cte: exp.Expr) -> str:
+    return _fold(_alias_ident(cte))
 
 
-def _projection_aliases(stmt: exp.Expr) -> set[str]:
-    return {a.alias.lower() for a in stmt.find_all(exp.Alias) if a.alias}
+def _cte_reference(t: exp.Table) -> exp.Expr | None:
+    """The CTE this table name resolves to, following SQL visibility rules, or None.
+
+    A WITH name is visible in its own query and in later CTEs, not in its own body (unless
+    RECURSIVE) and not outside that query. A write target is always a real table.
+    """
+    parent = t.parent
+    if t.db or (isinstance(parent, WRITE_NODES) and t.arg_key == "this"):
+        return None
+    if isinstance(parent, exp.Schema) and isinstance(parent.parent, exp.Insert):
+        return None
+    name = table_name(t)
+    node: exp.Expr = t
+    while node.parent is not None:
+        parent = node.parent
+        visible: list[exp.Expr] = []
+        if isinstance(parent, exp.With):
+            end = (node.index or 0) + bool(parent.args.get("recursive"))
+            visible = parent.expressions[:end]
+        else:
+            with_ = parent.args.get("with_")
+            if isinstance(with_, exp.With) and node is not with_:
+                visible = with_.expressions
+        for cte in reversed(visible):
+            if _cte_name(cte) == name:
+                return cte
+        # after a WITH clause, continue above the query that owns it (that WITH is handled)
+        node = parent.parent if isinstance(parent, exp.With) and parent.parent is not None else parent
+    return None
 
 
 def _check_tables(stmt: exp.Expr, policy: Policy, role: Role, known: frozenset[str] | None) -> PolicyResult | None:
-    ctes = _cte_names(stmt)
     for t in stmt.find_all(exp.Table):
-        if not t.name:
+        if not t.name or _cte_reference(t) is not None:
             continue
         name, schema = table_name(t), (t.db or "").lower()
-        if not schema and name.lower() in ctes:
-            continue
         if name.lower() in policy.restricted_tables or schema in policy.restricted_schemas or name.lower().startswith("pg_"):
             return _block("RESTRICTED_TABLE", f"access to {schema + '.' if schema else ''}{name} is not allowed")
         if schema and schema != "public":
@@ -133,49 +192,132 @@ def _check_tables(stmt: exp.Expr, policy: Policy, role: Role, known: frozenset[s
     return None
 
 
-def _real_tables(stmt: exp.Expr) -> dict[str, str]:
-    """alias-or-name -> table name, for tables that are not CTE references."""
-    ctes = _cte_names(stmt)
-    out: dict[str, str] = {}
+def _real_tables(stmt: exp.Expr) -> dict[str, set[str]]:
+    """alias-or-name -> the tables bound to it anywhere in the statement (CTE references excluded)."""
+    out: dict[str, set[str]] = {}
     for t in stmt.find_all(exp.Table):
-        if t.name and not (not t.db and t.name.lower() in ctes):
-            out[t.alias_or_name.lower()] = table_name(t)
+        if t.name and _cte_reference(t) is None:
+            out.setdefault(_binding_name(t), set()).add(table_name(t))
     return out
+
+
+def _table_set(stmt: exp.Expr) -> frozenset[str]:
+    return frozenset().union(*_real_tables(stmt).values())
+
+
+def _is_order_by_output(col: exp.Column, cname: str) -> bool:
+    """`ORDER BY name` refers to an output column of the same query, not to a table column."""
+    ordered = col.parent
+    order = ordered.parent if isinstance(ordered, exp.Ordered) else None
+    query = order.parent if isinstance(order, exp.Order) else None
+    return isinstance(query, exp.Query) and cname in _output_names(query)
+
+
+def _is_query_body(node: exp.Expr | None) -> bool:
+    """A real SELECT or set operation. A nested bracket (Subquery) is not one: it may wrap a join."""
+    return isinstance(node, (exp.Select, exp.SetOperation))
+
+
+def _is_derived_column(col: exp.Column, cname: str) -> bool:
+    """True when an unqualified name can only come from a subquery or CTE in this query's FROM.
+
+    Every FROM source must be one of those two. The check never looks at an outer query: if this
+    query reads anything else (a table, a function, LATERAL, a bracketed join), the name is checked.
+    """
+    select = col.find_ancestor(exp.Select)
+    if select is None:
+        return False
+    node: exp.Expr | None = col
+    while node is not None and node is not select:
+        if isinstance(node, exp.Join):  # inside ON only part of the FROM list is visible
+            return False
+        node = node.parent
+    found = False
+    for clause in (select.args.get("from_"), *(select.args.get("joins") or [])):
+        if clause is None:
+            continue
+        source = clause.this
+        cte = _cte_reference(source) if isinstance(source, exp.Table) else None
+        if isinstance(source, exp.Subquery) and _is_query_body(source.this):
+            names = _alias_columns(source) or _output_names(source.this)
+        elif cte is not None:
+            names = _alias_columns(source) or _alias_columns(cte) or _output_names(cte.this)
+        else:
+            return False
+        found = found or cname in names
+    return found
+
+
+def _derived_qualifiers(stmt: exp.Expr) -> set[str]:
+    """Aliases that name a subquery or CTE result; their bodies are checked on their own."""
+    names = set()
+    for sub in stmt.find_all(exp.Subquery, exp.Lateral):
+        body = sub.this.this if isinstance(sub, exp.Lateral) and isinstance(sub.this, exp.Subquery) else sub.this
+        if _is_query_body(body) and _alias_ident(sub) is not None:
+            names.add(_fold(_alias_ident(sub)))
+    names |= {_fold(_alias_ident(v)) for v in stmt.find_all(exp.Values) if _alias_ident(v) is not None}
+    names |= {_binding_name(t) for t in stmt.find_all(exp.Table) if t.name and _cte_reference(t) is not None}
+    return names
 
 
 def _check_columns(stmt: exp.Expr, role: Role) -> PolicyResult | None:
     if role.tables is None:
         return None
     tables = _real_tables(stmt)
-    names = set(tables.values())
-    aliases = _projection_aliases(stmt) | _cte_names(stmt)
+    names = _table_set(stmt)
+    if all(role.tables[t].read == "*" for t in names):
+        return None  # nothing to hide from this role in this statement
+
+    def refuse(reason: str) -> PolicyResult:
+        return _block("COLUMN_NOT_ALLOWED", reason, is_write=False)
+
+    def readable(cname: str, candidates: Iterable[str]) -> bool:
+        # fail closed: without column metadata the name could belong to any candidate table
+        return all(role.tables is not None and role.tables[t].can_read(cname) for t in candidates)
+
+    for sub in stmt.find_all(exp.Subquery):
+        if not _is_query_body(sub.this) and _alias_ident(sub) is not None:
+            return refuse("an alias on a bracketed join hides which table a column comes from")
+    for t in stmt.find_all(exp.Table):
+        alias = t.args.get("alias")
+        if _cte_reference(t) is None and isinstance(alias, exp.TableAlias) and alias.columns:
+            return refuse(f"column aliases on table {t.name} could rename hidden columns")
+    for join in stmt.find_all(exp.Join):
+        if join.method == "NATURAL":
+            return refuse("NATURAL JOIN matches columns that are not named; use ON")
+        for ident in join.args.get("using") or []:
+            if not readable(_fold(ident), names):
+                return refuse(f"column {_fold(ident)} is not allowlisted on {sorted(names)}")
+    derived = _derived_qualifiers(stmt)
     for star in stmt.find_all(exp.Star):
         parent = star.parent
-        qualifier = parent.table.lower() if isinstance(parent, exp.Column) and parent.table else None
-        targets = [tables[qualifier]] if qualifier in tables else ([] if qualifier else sorted(names))
-        for tname in targets:
+        qualifier = _fold(parent.args.get("table")) if isinstance(parent, exp.Column) and parent.table else None
+        if qualifier and qualifier not in tables and qualifier not in derived:
+            return refuse(f"unknown qualifier {qualifier}")
+        targets = tables.get(qualifier, set()) if qualifier else names
+        for tname in sorted(targets):
             if role.tables[tname].read != "*":
-                return _block(
-                    "COLUMN_NOT_ALLOWED", f"SELECT * on {tname} would expose columns outside the allowlist", is_write=False
-                )
+                return refuse(f"SELECT * on {tname} would expose columns outside the allowlist")
     for col in stmt.find_all(exp.Column):
         if isinstance(col.this, exp.Star):
             continue
-        cname = col.name.lower()
-        qualifier = col.table.lower() if col.table else None
-        if qualifier and qualifier in tables:
-            if not role.tables[tables[qualifier]].can_read(cname):
-                return _block("COLUMN_NOT_ALLOWED", f"column {tables[qualifier]}.{cname} is not allowlisted", is_write=False)
-        elif not qualifier:
-            if cname in aliases:
-                continue
-            if names and not any(role.tables[t].can_read(cname) for t in names):
-                return _block("COLUMN_NOT_ALLOWED", f"column {cname} is not allowlisted on {sorted(names)}", is_write=False)
+        cname = _fold(col.this if isinstance(col.this, exp.Identifier) else col.name)
+        qualifier = _fold(col.args.get("table")) if col.table else None
+        if qualifier:
+            if qualifier not in tables and qualifier not in derived:
+                return refuse(f"unknown qualifier {qualifier}")
+            for tname in sorted(tables.get(qualifier, set())):
+                if not role.tables[tname].can_read(cname):
+                    return refuse(f"column {tname}.{cname} is not allowlisted")
+        elif _is_order_by_output(col, cname) or _is_derived_column(col, cname):
+            continue
+        elif cname in tables or not readable(cname, names):
+            return refuse(f"column {cname} is not allowlisted on {sorted(names)}")
     return None
 
 
 def _check_write(node: exp.Expr, stmt: exp.Expr, policy: Policy, role: Role) -> PolicyResult | None:
-    tables = frozenset(_real_tables(stmt).values())
+    tables = _table_set(stmt)
     if node is not stmt:
         return _block("NESTED_WRITE", "data-modifying statements inside CTEs/subqueries are not allowed", tables=tables)
     if role.kind == "read_only":
@@ -227,7 +369,7 @@ def check(
         return _block("MULTI_STATEMENT", f"{len(statements)} statements in one call; send exactly one")
 
     stmt = statements[0]
-    tables = frozenset(_real_tables(stmt).values())
+    tables = _table_set(stmt)
     writes = [n for n in stmt.walk() if isinstance(n, WRITE_NODES)]
     is_read = isinstance(stmt, exp.Query) and not writes
 

@@ -1,0 +1,16 @@
+image:
+  repository: mcp-gatekeeper
+  tag: latest
+  pullPolicy: IfNotPresent
+
+database:
+  # A Secret you create first, with the key DATABASE_URL. Use a least-privilege database role.
+  existingSecret: gatekeeper-db
+
+agent: default
+# Set to an OTLP/HTTP collector URL to export traces and metrics.
+otlpEndpoint: ""
+
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 512Mi}

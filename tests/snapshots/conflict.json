@@ -1,0 +1,70 @@
+{
+ "audit": [
+  [
+   {
+    "agent": "default",
+    "event": "begin_session",
+    "role": "scoped_write",
+    "seq": 1,
+    "verdict": "OK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": 99,
+    "reason": "expected version 99, found [1]: row changed since it was read",
+    "rowcount": null,
+    "rule_id": "CONCURRENT_MODIFICATION_CONFLICT",
+    "seq": 2,
+    "session_state": "ABORTED",
+    "sql": "UPDATE accounts SET balance = 1 WHERE id = 2",
+    "state": "not_captured",
+    "verdict": "CONCURRENT_MODIFICATION_CONFLICT"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": null,
+    "reason": "transaction was rolled back after a conflict or invariant violation; call rollback_session",
+    "rowcount": null,
+    "rule_id": null,
+    "seq": 3,
+    "session_state": "ABORTED",
+    "sql": "SELECT 1 AS one",
+    "verdict": "TRANSACTION_ABORTED"
+   },
+   {
+    "event": "rollback_session",
+    "reason": "",
+    "role": null,
+    "rowcount": null,
+    "rule_id": null,
+    "seq": 4,
+    "session_state": "ACTIVE",
+    "verdict": "ROLLED_BACK"
+   },
+   {
+    "event": "close_session",
+    "prior_state": "ACTIVE",
+    "seq": 5,
+    "verdict": "ROLLED_BACK"
+   }
+  ]
+ ],
+ "results": [
+  {
+   "reason": "expected version 99, found [1]: row changed since it was read",
+   "rule_id": "CONCURRENT_MODIFICATION_CONFLICT",
+   "session_state": "ABORTED",
+   "verdict": "CONCURRENT_MODIFICATION_CONFLICT"
+  },
+  {
+   "reason": "transaction was rolled back after a conflict or invariant violation; call rollback_session",
+   "session_state": "ABORTED",
+   "verdict": "TRANSACTION_ABORTED"
+  },
+  {
+   "reason": "",
+   "session_state": "ACTIVE",
+   "verdict": "ROLLED_BACK"
+  }
+ ]
+}

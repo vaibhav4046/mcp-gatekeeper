@@ -38,28 +38,56 @@ std::vector<Ref> bfs(const Node& root) {
 
 std::string table_name(const Node& t) { return t.quoted ? t.text : lower(t.text); }
 
-std::set<std::string> cte_names(const std::vector<Ref>& nodes) {
-    std::set<std::string> out;
-    for (const auto& r : nodes)
-        if (r.node->kind == K::Cte) out.insert(lower(r.node->text));
-    return out;
+using Parents = std::map<const Node*, const Node*>;
+using Bindings = std::map<std::string, std::set<std::string>>;
+
+Parents parents_of(const std::vector<Ref>& nodes) {
+    Parents up;
+    for (const auto& r : nodes) up[r.node] = r.parent;
+    return up;
 }
 
-// alias-or-name (lower) -> table name, for tables that are not CTE references.
-std::map<std::string, std::string> real_tables(const std::vector<Ref>& nodes, const std::set<std::string>& ctes) {
-    std::map<std::string, std::string> out;
+std::string cte_name(const Node& cte) { return cte.quoted ? cte.text : lower(cte.text); }
+
+// True when a table name resolves to a CTE that is visible where it is used (same rule as policy.py).
+bool is_cte_reference(const Node& t, const Parents& up) {
+    if (!t.schema.empty()) return false;
+    const Node* parent = up.at(&t);
+    if (parent && parent->target >= 0 && &parent->kids[static_cast<size_t>(parent->target)] == &t) return false;
+    const std::string name = table_name(t);
+    const Node* node = &t;
+    while (const Node* p = up.at(node)) {
+        if (p->kind == K::With) {
+            const size_t end = static_cast<size_t>(node - p->kids.data()) + (p->flag ? 1 : 0);
+            for (size_t i = 0; i < end; ++i)
+                if (cte_name(p->kids[i]) == name) return true;
+            const Node* owner = up.at(p);
+            node = owner ? owner : p;
+            continue;
+        }
+        for (const auto& k : p->kids)
+            if (k.kind == K::With && &k != node)
+                for (const auto& cte : k.kids)
+                    if (cte_name(cte) == name) return true;
+        node = p;
+    }
+    return false;
+}
+
+// alias-or-name (lower) -> every table bound to it, CTE references excluded.
+Bindings real_tables(const std::vector<Ref>& nodes, const Parents& up) {
+    Bindings out;
     for (const auto& r : nodes) {
         const Node& t = *r.node;
-        if (t.kind != K::Table || t.text.empty()) continue;
-        if (t.schema.empty() && ctes.count(lower(t.text))) continue;
-        out[lower(t.alias.empty() ? t.text : t.alias)] = table_name(t);
+        if (t.kind != K::Table || t.text.empty() || is_cte_reference(t, up)) continue;
+        out[lower(t.alias.empty() ? t.text : t.alias)].insert(table_name(t));
     }
     return out;
 }
 
-std::vector<std::string> values_of(const std::map<std::string, std::string>& m) {
+std::vector<std::string> values_of(const Bindings& m) {
     std::set<std::string> s;
-    for (const auto& [k, v] : m) s.insert(v);
+    for (const auto& [k, v] : m) s.insert(v.begin(), v.end());
     return {s.begin(), s.end()};
 }
 
@@ -201,14 +229,13 @@ const char* type_name_upper(K k) {
 }
 
 // ------------------------------------------------------------------------------------ checks
-std::optional<PolicyResult> check_tables(const std::vector<Ref>& nodes, const std::set<std::string>& ctes,
+std::optional<PolicyResult> check_tables(const std::vector<Ref>& nodes, const Parents& up,
                                          const Policy& policy, const Role& role,
                                          const std::optional<std::set<std::string>>& known) {
     for (const auto& r : nodes) {
         const Node& t = *r.node;
-        if (t.kind != K::Table || t.text.empty()) continue;
+        if (t.kind != K::Table || t.text.empty() || is_cte_reference(t, up)) continue;
         const std::string name = table_name(t), schema = lower(t.schema);
-        if (schema.empty() && ctes.count(lower(name))) continue;
         const std::string lname = lower(name);
         const std::string shown = (schema.empty() ? "" : schema + ".") + name;
         if (policy.restricted_tables.count(lname) || policy.restricted_schemas.count(schema) || lname.rfind("pg_", 0) == 0)
@@ -223,46 +250,76 @@ std::optional<PolicyResult> check_tables(const std::vector<Ref>& nodes, const st
     return std::nullopt;
 }
 
-std::optional<PolicyResult> check_columns(const std::vector<Ref>& nodes, const std::set<std::string>& ctes, const Role& role,
-                                          const std::map<std::string, std::string>& tables) {
+// `ORDER BY name` refers to an output column of the same query, not to a table column.
+bool is_order_by_output(const Ref& r, const std::string& cname) {
+    if (!r.node->flag) return false;
+    const Node* query = r.parent;
+    while (query && query->kind == K::SetOp) query = &query->kids.front();
+    if (!query) return false;
+    for (const auto& k : query->kids)
+        if (k.kind == K::Alias && (k.quoted ? k.alias : lower(k.alias)) == cname) return true;
+    return false;
+}
+
+// Stricter than policy.py in one case: a column that comes from a subquery or CTE is not exempted.
+std::optional<PolicyResult> check_columns(const std::vector<Ref>& nodes, const Parents& up, const Role& role,
+                                          const Bindings& tables) {
     if (!role.tables) return std::nullopt;
     const auto name_list = values_of(tables);
-    std::set<std::string> aliases = ctes;
-    for (const auto& r : nodes)
-        if (r.node->kind == K::Alias && !r.node->alias.empty()) aliases.insert(lower(r.node->alias));
+    auto restricted = [&](const std::string& t) {
+        auto acc = role.tables->find(t);
+        return acc != role.tables->end() && !acc->second.read_all;
+    };
+    if (std::none_of(name_list.begin(), name_list.end(), restricted)) return std::nullopt;
+
+    auto refuse = [](const std::string& why) { return block("COLUMN_NOT_ALLOWED", why, false); };
+    auto may_read = [&](const std::string& t, const std::string& c) {
+        auto acc = role.tables->find(t);
+        return acc == role.tables->end() || acc->second.can_read(c);
+    };
+
+    for (const auto& r : nodes) {
+        const Node& n = *r.node;
+        if (n.kind == K::Table && n.flag && !is_cte_reference(n, up))
+            return refuse("column aliases on table " + n.text + " could rename hidden columns");
+        if (n.kind == K::Select && n.flag) return refuse("NATURAL JOIN or an aliased bracketed join hides column origins");
+    }
+    std::set<std::string> derived;  // aliases of subqueries and CTE results
+    for (const auto& r : nodes) {
+        const Node& n = *r.node;
+        if (n.kind == K::Subquery && !n.alias.empty()) derived.insert(lower(n.alias));
+        if (n.kind == K::Table && !n.text.empty() && is_cte_reference(n, up)) derived.insert(lower(n.alias.empty() ? n.text : n.alias));
+    }
+    auto unknown = [&](const std::string& q) { return !q.empty() && !tables.count(q) && !derived.count(q); };
+
     for (const auto& r : nodes) {
         if (r.node->kind != K::Star) continue;
         std::string qualifier;
         if (r.parent && r.parent->kind == K::Column) qualifier = lower(r.parent->schema);
+        if (unknown(qualifier)) return refuse("unknown qualifier " + qualifier);
         std::vector<std::string> targets;
-        if (auto it = tables.find(qualifier); !qualifier.empty() && it != tables.end()) targets = {it->second};
-        else if (qualifier.empty()) targets = name_list;
-        for (const auto& tname : targets) {
-            auto acc = role.tables->find(tname);
-            if (acc != role.tables->end() && !acc->second.read_all)
-                return block("COLUMN_NOT_ALLOWED", "SELECT * on " + tname + " would expose columns outside the allowlist", false);
-        }
+        if (qualifier.empty()) targets = name_list;
+        else if (auto it = tables.find(qualifier); it != tables.end()) targets = {it->second.begin(), it->second.end()};
+        for (const auto& tname : targets)
+            if (restricted(tname)) return refuse("SELECT * on " + tname + " would expose columns outside the allowlist");
     }
     for (const auto& r : nodes) {
         const Node& col = *r.node;
         if (col.kind != K::Column) continue;
         if (!col.kids.empty() && col.kids[0].kind == K::Star) continue;
-        const std::string cname = lower(col.text), qualifier = lower(col.schema);
+        const std::string cname = col.quoted ? col.text : lower(col.text), qualifier = lower(col.schema);
+        if (unknown(qualifier)) return refuse("unknown qualifier " + qualifier);
         if (!qualifier.empty()) {
             auto it = tables.find(qualifier);
             if (it == tables.end()) continue;
-            auto acc = role.tables->find(it->second);
-            if (acc != role.tables->end() && !acc->second.can_read(cname))
-                return block("COLUMN_NOT_ALLOWED", "column " + it->second + "." + cname + " is not allowlisted", false);
+            for (const auto& t : it->second)
+                if (!may_read(t, cname)) return refuse("column " + t + "." + cname + " is not allowlisted");
         } else {
-            if (aliases.count(cname)) continue;
-            bool any = false;
-            for (const auto& t : name_list) {
-                auto acc = role.tables->find(t);
-                if (acc != role.tables->end() && acc->second.can_read(cname)) { any = true; break; }
-            }
-            if (!name_list.empty() && !any)
-                return block("COLUMN_NOT_ALLOWED", "column " + cname + " is not allowlisted on " + py_list(name_list), false);
+            if (is_order_by_output(r, cname)) continue;
+            const bool readable = std::all_of(name_list.begin(), name_list.end(),
+                                              [&](const std::string& t) { return may_read(t, cname); });
+            if (tables.count(cname) || !readable)
+                return refuse("column " + cname + " is not allowlisted on " + py_list(name_list));
         }
     }
     return std::nullopt;
@@ -331,8 +388,8 @@ PolicyResult check(const std::string& sql_text, const Policy& policy, const Role
 
     const Node& stmt = statements[0];
     const auto nodes = bfs(stmt);
-    const auto ctes = cte_names(nodes);
-    const auto tmap = real_tables(nodes, ctes);
+    const auto up = parents_of(nodes);
+    const auto tmap = real_tables(nodes, up);
     const auto tables = values_of(tmap);
 
     std::vector<const Node*> writes;
@@ -363,7 +420,7 @@ PolicyResult check(const std::string& sql_text, const Policy& policy, const Role
         return r;
     };
 
-    if (auto b = check_tables(nodes, ctes, policy, role, is_ddl ? std::nullopt : known)) return finish(std::move(*b));
+    if (auto b = check_tables(nodes, up, policy, role, is_ddl ? std::nullopt : known)) return finish(std::move(*b));
 
     std::set<std::string> allowed = default_allowed_functions();
     allowed.insert(role.allow_functions.begin(), role.allow_functions.end());
@@ -382,7 +439,7 @@ PolicyResult check(const std::string& sql_text, const Policy& policy, const Role
     }
 
     if (!is_ddl)
-        if (auto b = check_columns(nodes, ctes, role, tmap)) return finish(std::move(*b));
+        if (auto b = check_columns(nodes, up, role, tmap)) return finish(std::move(*b));
     for (const Node* w : writes)
         if (auto b = check_write(*w, stmt, policy, role, tables)) return std::move(*b);
 

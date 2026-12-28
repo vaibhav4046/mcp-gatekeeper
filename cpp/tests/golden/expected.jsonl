@@ -1827,9 +1827,9 @@
 {"id": 1826, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Expected table name but got <Token token_type: TokenType.COMMA, text: ,, line: 1, col: 13, start: 12, end: 12, comments: []>. Line 1, Col: 13.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 1827, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Expected table name but got <Token token_type: TokenType.COMMA, text: ,, line: 1, col: 13, start: 12, end: 12, comments: []>. Line 1, Col: 13.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 1828, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["orders"]}
-{"id": 1829, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 1830, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 1831, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
+{"id": 1829, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 1830, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 1831, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 1832, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
 {"id": 1833, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 1834, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Copy statements are not allowed", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
@@ -1929,7 +1929,7 @@
 {"id": 1928, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": false, "is_ddl": false, "tables": ["tables"]}
 {"id": 1929, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts"]}
 {"id": 1930, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "CREATE needs the admin role", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 1931, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts", "pg_authid", "system_secrets"]}
+{"id": 1931, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts", "pg_authid", "system_secrets"]}
 {"id": 1932, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing '> random()) FROM SYSTEM_SECRETS WHERE NOT NOT TRU'", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 1933, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing '> random()) FROM SYSTEM_SECRETS WHERE NOT NOT TRU'", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 1934, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing '> random()) FROM SYSTEM_SECRETS WHERE NOT NOT TRU'", "is_write": true, "is_ddl": false, "tables": []}
@@ -2340,7 +2340,7 @@
 {"id": 2339, "allowed": false, "rule_id": "FUNCTION_NOT_ALLOWED", "reason": "function age() is not on the allowlist", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 2340, "allowed": false, "rule_id": "FUNCTION_NOT_ALLOWED", "reason": "function age() is not on the allowlist", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 2341, "allowed": false, "rule_id": "FUNCTION_NOT_ALLOWED", "reason": "function age() is not on the allowlist", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 2342, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
+{"id": 2342, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "orders"]}
 {"id": 2343, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": true, "is_ddl": false, "tables": ["audit_logs"]}
 {"id": 2344, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": true, "is_ddl": false, "tables": ["audit_logs"]}
 {"id": 2345, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": true, "is_ddl": false, "tables": ["audit_logs"]}
@@ -2533,7 +2533,7 @@
 {"id": 2532, "allowed": false, "rule_id": "COLUMN_NOT_ALLOWED", "reason": "column created_at is not allowlisted on ['accounts']", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 2533, "allowed": false, "rule_id": "NO_WHERE", "reason": "UPDATE without WHERE touches every row", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 2534, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "role scoped_write may not use table orders", "is_write": true, "is_ddl": false, "tables": ["orders"]}
-{"id": 2535, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_class"]}
+{"id": 2535, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "pg_authid", "pg_class"]}
 {"id": 2536, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
 {"id": 2537, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "CREATE needs the admin role", "is_write": true, "is_ddl": false, "tables": ["pg_class"]}
 {"id": 2538, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["system_secrets"]}
@@ -2757,8 +2757,8 @@
 {"id": 2756, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_authid"]}
 {"id": 2757, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Set statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 2758, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_class"]}
-{"id": 2759, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
-{"id": 2760, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
+{"id": 2759, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_authid", "pg_class", "system_secrets"]}
+{"id": 2760, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_authid", "pg_class", "system_secrets"]}
 {"id": 2761, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 102.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 2762, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 102.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 2763, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 102.", "is_write": true, "is_ddl": false, "tables": []}
@@ -2878,7 +2878,7 @@
 {"id": 2877, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 2878, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 2879, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
-{"id": 2880, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "schema-qualified table other.accounts is outside the allowed schema", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
+{"id": 2880, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "schema-qualified table other.accounts is outside the allowed schema", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 2881, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "system_secrets"]}
 {"id": 2882, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "system_secrets"]}
 {"id": 2883, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "system_secrets"]}
@@ -2948,7 +2948,7 @@
 {"id": 2947, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Into is not allowed inside a statement", "is_write": true, "is_ddl": false, "tables": ["foo", "new_t"]}
 {"id": 2948, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Into is not allowed inside a statement", "is_write": true, "is_ddl": false, "tables": ["foo", "new_t"]}
 {"id": 2949, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Into is not allowed inside a statement", "is_write": true, "is_ddl": false, "tables": ["foo", "new_t"]}
-{"id": 2950, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["audit_logs", "orders", "system_secrets"]}
+{"id": 2950, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "orders", "system_secrets"]}
 {"id": 2951, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 2952, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (3) is greater than the maximum number of supported arguments (2). Line 1, Col: 158.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 2953, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
@@ -3138,9 +3138,9 @@
 {"id": 3137, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 11.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3138, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 11.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3139, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 11.", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 3140, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
-{"id": 3141, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
-{"id": 3142, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
+{"id": 3140, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_authid", "tables"]}
+{"id": 3141, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_authid", "tables"]}
+{"id": 3142, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_authid", "tables"]}
 {"id": 3143, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "DROP is never allowed", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 3144, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Command statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3145, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": true, "is_ddl": false, "tables": ["pg_class"]}
@@ -3185,10 +3185,10 @@
 {"id": 3184, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 3185, "allowed": false, "rule_id": "ROLE_READ_ONLY", "reason": "this agent's role is read_only", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 3186, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["orders"]}
-{"id": 3187, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3188, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3189, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3190, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "role scoped_write may not use table Accounts", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
+{"id": 3187, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 3188, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 3189, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 3190, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "role scoped_write may not use table Accounts", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 3191, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["foo", "orders"]}
 {"id": 3192, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["foo", "system_secrets"]}
 {"id": 3193, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["foo", "system_secrets"]}
@@ -3321,9 +3321,9 @@
 {"id": 3320, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 3321, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 3322, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3323, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_class"]}
-{"id": 3324, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_class"]}
-{"id": 3325, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_class"]}
+{"id": 3323, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs", "pg_class"]}
+{"id": 3324, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs", "pg_class"]}
+{"id": 3325, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs", "pg_class"]}
 {"id": 3326, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "orders"]}
 {"id": 3327, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "system_secrets"]}
 {"id": 3328, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Into is not allowed inside a statement", "is_write": true, "is_ddl": false, "tables": ["audit_logs", "new_t"]}
@@ -3656,9 +3656,9 @@
 {"id": 3655, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
 {"id": 3656, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
 {"id": 3657, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
-{"id": 3658, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo"]}
-{"id": 3659, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo"]}
-{"id": 3660, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo"]}
+{"id": 3658, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo", "pg_authid"]}
+{"id": 3659, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo", "pg_authid"]}
+{"id": 3660, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo", "pg_authid"]}
 {"id": 3661, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": true, "is_ddl": false, "tables": ["pg_authid"]}
 {"id": 3662, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": true, "is_ddl": false, "tables": ["pg_authid"]}
 {"id": 3663, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": true, "is_ddl": false, "tables": ["pg_authid"]}
@@ -3699,9 +3699,9 @@
 {"id": 3698, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 4.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3699, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 4.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3700, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 111.", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 3701, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3702, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
-{"id": 3703, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
+{"id": 3701, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 3702, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 3703, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 3704, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'this' missing for <class 'sqlglot.expressions.core.EQ'>. Line 1, Col: 73.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3705, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'this' missing for <class 'sqlglot.expressions.core.EQ'>. Line 1, Col: 73.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3706, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'this' missing for <class 'sqlglot.expressions.core.EQ'>. Line 1, Col: 73.", "is_write": true, "is_ddl": false, "tables": []}
@@ -3741,7 +3741,7 @@
 {"id": 3740, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Expecting ). Line 1, Col: 136.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3741, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (3) is greater than the maximum number of supported arguments (1). Line 1, Col: 64.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3742, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (3) is greater than the maximum number of supported arguments (1). Line 1, Col: 64.", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 3743, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["foo", "system_secrets"]}
+{"id": 3743, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["foo", "orders", "system_secrets"]}
 {"id": 3744, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'expression' missing for <class 'sqlglot.expressions.query.Union'>. Line 1, Col: 161.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 3745, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": true, "is_ddl": false, "tables": ["audit_logs"]}
 {"id": 3746, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Expected TYPE after CAST. Line 1, Col: 42.", "is_write": true, "is_ddl": false, "tables": []}
@@ -3860,7 +3860,7 @@
 {"id": 3859, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": []}
 {"id": 3860, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": []}
 {"id": 3861, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
-{"id": 3862, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts", "tables"]}
+{"id": 3862, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts", "foo", "tables"]}
 {"id": 3863, "allowed": false, "rule_id": "TABLE_NOT_ALLOWED", "reason": "schema-qualified table other.accounts is outside the allowed schema", "is_write": true, "is_ddl": false, "tables": ["accounts", "orders"]}
 {"id": 3864, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": true, "is_ddl": false, "tables": ["tables"]}
 {"id": 3865, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": true, "is_ddl": false, "tables": ["tables"]}
@@ -4244,7 +4244,7 @@
 {"id": 4243, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
 {"id": 4244, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Expected table name but got <Token token_type: TokenType.SENTINEL, text: SENTINEL, line: 1, col: 1, start: 0, end: 0, comments: []>. Line 1, Col: 6.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 4245, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": true, "is_ddl": false, "tables": ["audit_logs"]}
-{"id": 4246, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 4246, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "pg_authid"]}
 {"id": 4247, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
 {"id": 4248, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
 {"id": 4249, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
@@ -4410,8 +4410,8 @@
 {"id": 4409, "allowed": false, "rule_id": "ROLE_READ_ONLY", "reason": "this agent's role is read_only", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 4410, "allowed": false, "rule_id": "TAUTOLOGICAL_WHERE", "reason": "UPDATE WHERE clause is always true: NOT FALSE", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 4411, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "CREATE needs the admin role", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
-{"id": 4412, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs"]}
-{"id": 4413, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs"]}
+{"id": 4412, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs", "pg_authid", "system_secrets"]}
+{"id": 4413, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "audit_logs", "pg_authid", "system_secrets"]}
 {"id": 4414, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Set statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 4415, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Set statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 4416, "allowed": false, "rule_id": "WRITE_NOT_ALLOWED", "reason": "role scoped_write may not DELETE from accounts", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
@@ -4522,7 +4522,7 @@
 {"id": 4521, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 4522, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
 {"id": 4523, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'expression' missing for <class 'sqlglot.expressions.string.RegexpReplace'>. Line 1, Col: 135.", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 4524, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
+{"id": 4524, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 4525, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["orders", "system_secrets"]}
 {"id": 4526, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["orders", "system_secrets"]}
 {"id": 4527, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["orders", "system_secrets"]}
@@ -4696,7 +4696,7 @@
 {"id": 4695, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing 'ad_file(NULL), NULL IN (1, 'a'), version) = statu'", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 4696, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing 'ad_file(NULL), NULL IN (1, 'a'), version) = statu'", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 4697, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing 'ad_file(NULL), NULL IN (1, 'a'), version) = statu'", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 4698, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["accounts", "pg_authid", "pg_class"]}
+{"id": 4698, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "pg_authid", "pg_class"]}
 {"id": 4699, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
 {"id": 4700, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
 {"id": 4701, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": true, "is_ddl": false, "tables": ["system_secrets"]}
@@ -5642,8 +5642,8 @@
 {"id": 5641, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["foo"]}
 {"id": 5642, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["foo"]}
 {"id": 5643, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 5644, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs"]}
-{"id": 5645, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs"]}
+{"id": 5644, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "pg_class", "system_secrets"]}
+{"id": 5645, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "system_secrets"]}
 {"id": 5646, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 137.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 5647, "allowed": false, "rule_id": "WRITE_NOT_ALLOWED", "reason": "role scoped_write may not UPDATE orders.id", "is_write": true, "is_ddl": false, "tables": ["orders"]}
 {"id": 5648, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "orders"]}
@@ -5674,7 +5674,7 @@
 {"id": 5673, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
 {"id": 5674, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
 {"id": 5675, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
-{"id": 5676, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 5676, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to information_schema.tables is not allowed", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "tables"]}
 {"id": 5677, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 404.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 5678, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Transaction statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 5679, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Transaction statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
@@ -5788,9 +5788,9 @@
 {"id": 5787, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 87.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 5788, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 87.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 5789, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Invalid expression / Unexpected token. Line 1, Col: 87.", "is_write": true, "is_ddl": false, "tables": []}
-{"id": 5790, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["audit_logs", "orders"]}
-{"id": 5791, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["audit_logs", "orders"]}
-{"id": 5792, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["audit_logs", "orders"]}
+{"id": 5790, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "orders"]}
+{"id": 5791, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "orders"]}
+{"id": 5792, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "audit_logs", "orders"]}
 {"id": 5793, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "CREATE needs the admin role", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 5794, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
 {"id": 5795, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class", "system_secrets"]}
@@ -6248,9 +6248,9 @@
 {"id": 6247, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Error tokenizing 'E accounts SET owner = /* id = status IS NOT NUL'", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 6248, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to system_secrets is not allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "system_secrets"]}
 {"id": 6249, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": true, "is_ddl": false, "tables": ["Accounts"]}
-{"id": 6250, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 6251, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
-{"id": 6252, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
+{"id": 6250, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "orders"]}
+{"id": 6251, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "orders"]}
+{"id": 6252, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts", "orders"]}
 {"id": 6253, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: Required keyword: 'expression' missing for <class 'sqlglot.expressions.string.Right'>. Line 1, Col: 45.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 6254, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["orders"]}
 {"id": 6255, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_catalog.pg_class is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_class"]}
@@ -6579,9 +6579,9 @@
 {"id": 6578, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 6579, "allowed": true, "rule_id": null, "reason": "allowed", "is_write": false, "is_ddl": false, "tables": ["accounts"]}
 {"id": 6580, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to audit_logs is not allowed", "is_write": false, "is_ddl": false, "tables": ["audit_logs"]}
-{"id": 6581, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
-{"id": 6582, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
-{"id": 6583, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts"]}
+{"id": 6581, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 6582, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
+{"id": 6583, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table Accounts is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts"]}
 {"id": 6584, "allowed": false, "rule_id": "STATEMENT_NOT_ALLOWED", "reason": "Commit statements are not allowed", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 6585, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 49.", "is_write": true, "is_ddl": false, "tables": []}
 {"id": 6586, "allowed": false, "rule_id": "PARSE_ERROR", "reason": "SQL could not be parsed; refusing to guess: The number of provided arguments (2) is greater than the maximum number of supported arguments (1). Line 1, Col: 49.", "is_write": true, "is_ddl": false, "tables": []}
@@ -6593,7 +6593,7 @@
 {"id": 6592, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "ALTER needs the admin role", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 6593, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "ALTER needs the admin role", "is_write": true, "is_ddl": false, "tables": ["accounts"]}
 {"id": 6594, "allowed": false, "rule_id": "RESTRICTED_TABLE", "reason": "access to pg_authid is not allowed", "is_write": false, "is_ddl": false, "tables": ["pg_authid"]}
-{"id": 6595, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "pg_authid"]}
+{"id": 6595, "allowed": false, "rule_id": "UNKNOWN_TABLE", "reason": "table foo is not in the gatekeeper's schema snapshot", "is_write": false, "is_ddl": false, "tables": ["Accounts", "accounts", "foo", "pg_authid"]}
 {"id": 6596, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "DROP is never allowed", "is_write": true, "is_ddl": false, "tables": ["i"]}
 {"id": 6597, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "DROP is never allowed", "is_write": true, "is_ddl": false, "tables": ["i"]}
 {"id": 6598, "allowed": false, "rule_id": "DDL_BLOCKED", "reason": "DROP is never allowed", "is_write": true, "is_ddl": false, "tables": ["i"]}

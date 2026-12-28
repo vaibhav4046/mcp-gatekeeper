@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,6 +16,8 @@ from mcp.server import MCPServer
 
 from .config import Settings
 from .proxy import Gatekeeper, Result
+from .telemetry import JsonFormatter
+from .telemetry import setup as setup_telemetry
 
 log = logging.getLogger("mcp_gatekeeper.server")
 
@@ -29,7 +32,13 @@ call rollback_session, re-read, and retry. A session whose mutating step failed 
 
 
 def configure_logging() -> None:
-    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    handler = logging.StreamHandler(sys.stderr)
+    if os.environ.get("GATEKEEPER_LOG_FORMAT") == "json":
+        handler.setFormatter(JsonFormatter())
+    else:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    # force: the MCP SDK configures logging when MCPServer is created, which would win otherwise
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
 
 
 async def _reaper(gk: Gatekeeper) -> None:
@@ -108,6 +117,8 @@ async def get_session_trace(session_id: str) -> dict[str, Any]:
 
 def serve(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8000) -> None:
     configure_logging()
+    if setup_telemetry():
+        log.info("OpenTelemetry export enabled")
     if sys.platform == "win32":
         # psycopg's async driver needs a selector event loop on Windows.
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())  # type: ignore[attr-defined,unused-ignore]

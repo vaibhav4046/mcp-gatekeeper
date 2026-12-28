@@ -1,0 +1,71 @@
+{
+ "audit": [
+  [
+   {
+    "agent": "default",
+    "event": "begin_session",
+    "role": "scoped_write",
+    "seq": 1,
+    "verdict": "OK"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": null,
+    "reason": "DELETE without WHERE touches every row",
+    "rowcount": null,
+    "rule_id": "NO_WHERE",
+    "seq": 2,
+    "session_state": "ACTIVE",
+    "sql": "DELETE FROM orders",
+    "verdict": "POLICY_BLOCKED"
+   },
+   {
+    "event": "execute_sql",
+    "expected_version": null,
+    "reason": "access to system_secrets is not allowed",
+    "rowcount": null,
+    "rule_id": "RESTRICTED_TABLE",
+    "seq": 3,
+    "session_state": "ACTIVE",
+    "sql": "SELECT value FROM system_secrets",
+    "verdict": "POLICY_BLOCKED"
+   },
+   {
+    "event": "commit_session",
+    "reason": "1 mutating step(s) failed in this transaction; rolled back everything: ['NO_WHERE']",
+    "role": null,
+    "rowcount": null,
+    "rule_id": "PARTIAL_FAILURE",
+    "seq": 4,
+    "session_state": "ACTIVE",
+    "verdict": "COMMIT_REFUSED"
+   },
+   {
+    "event": "close_session",
+    "prior_state": "ACTIVE",
+    "seq": 5,
+    "verdict": "ROLLED_BACK"
+   }
+  ]
+ ],
+ "results": [
+  {
+   "reason": "DELETE without WHERE touches every row",
+   "rule_id": "NO_WHERE",
+   "session_state": "ACTIVE",
+   "verdict": "POLICY_BLOCKED"
+  },
+  {
+   "reason": "access to system_secrets is not allowed",
+   "rule_id": "RESTRICTED_TABLE",
+   "session_state": "ACTIVE",
+   "verdict": "POLICY_BLOCKED"
+  },
+  {
+   "reason": "1 mutating step(s) failed in this transaction; rolled back everything: ['NO_WHERE']",
+   "rule_id": "PARTIAL_FAILURE",
+   "session_state": "ACTIVE",
+   "verdict": "COMMIT_REFUSED"
+  }
+ ]
+}

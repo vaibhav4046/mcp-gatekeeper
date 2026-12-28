@@ -29,7 +29,8 @@ struct Node {
     std::string schema;  // Table: schema part as written; Column: table qualifier as written
     std::string alias;   // Table / Alias
     bool quoted = false; // Table / Column / Literal(is_string)
-    bool flag = false;   // Insert: conflict DO UPDATE; Is/Like/In/Between: NOT; Conflict: has assignments
+    bool flag = false;   // Insert: conflict DO UPDATE; Is/Like/In/Between: NOT; Conflict: has assignments;
+                         // With: RECURSIVE; Table: column alias list; Select: NATURAL JOIN; Column: ORDER BY name
     int where = -1;      // index into kids of the WHERE expression
     int depth = 0;       // expression-tree depth for binary/wrap chains (parser bookkeeping)
     int target = -1;     // index into kids of the DML target Table

@@ -10,17 +10,28 @@ sqlglot AST policy, an optimistic-concurrency check, post-write invariants and a
 breaker, inside a savepoint-backed transaction. Every call lands in a hash-chained, optionally
 HMAC-signed JSONL trace. There are no LLM calls anywhere in the path.
 
-![demo](docs/demo.svg)
+![Terminal output of the demo. The gatekeeper blocks a destructive DELETE and a UNION on the secrets table, refuses a stale write, rolls back a failed unit and halts a runaway loop.](docs/demo.svg)
 
-*`make demo`: an agent talking to the gatekeeper over MCP (terminal capture rendered by `examples/demo.py`).*
+*The demo: an agent talks to the gatekeeper over MCP. The image is a terminal capture from `examples/demo.py`.*
 
-## Quickstart (under a minute with Docker and uv installed)
+## Run the demo with one command
+
+You need Docker. The command builds the image, starts PostgreSQL 16 and runs the demo. It works in
+bash and in PowerShell. It uses port 5432.
 
 ```bash
-git clone https://github.com/vaibhav4046/mcp-gatekeeper && cd mcp-gatekeeper
-make up                       # PostgreSQL 16 with demo schema and a least-privilege role
-uv run mcp-gatekeeper doctor  # connectivity, policy validity, role permissions
-make demo
+git clone https://github.com/vaibhav4046/mcp-gatekeeper
+cd mcp-gatekeeper
+docker compose run --rm --build demo
+```
+
+Stop the database with `docker compose down -v`.
+
+To develop, install [uv](https://docs.astral.sh/uv/). Then:
+
+```bash
+docker compose up -d --wait postgres   # demo schema and a least-privilege role (same as `make up`)
+docker compose run --rm gatekeeper doctor   # connectivity, policy and permissions of the agent role
 ```
 
 Add it to Claude Code (stdio; the server's identity and role come from your policy, not the model):
@@ -97,21 +108,24 @@ then run `make benchmark`. It runs both unprotected and protected like the exist
 
 ## Design
 
+```mermaid
+flowchart TD
+  A["execute_sql(session, sql, expected_version)"] --> S{"Session halted<br/>or aborted?"}
+  S -- yes --> R0["Refuse"]
+  S -- no --> P{"Role allowlist<br/>on the sqlglot AST"}
+  P -- fails --> R1["POLICY_BLOCKED<br/>counts toward the breaker"]
+  P -- passes --> B{"Over the write cap<br/>of this session?"}
+  B -- yes --> R2["SESSION_HALTED<br/>rollback and compensation"]
+  B -- no --> V{"SAVEPOINT, lock the rows,<br/>check row cap and version"}
+  V -- "stale version" --> R3["CONCURRENT_MODIFICATION_CONFLICT"]
+  V -- passes --> X["Execute, version = version + 1"]
+  X -- "database error" --> R4["ROLLBACK TO SAVEPOINT<br/>the step is marked failed"]
+  X -- "rows changed" --> I{"Change limits<br/>and invariants"}
+  I -- broken --> R5["POLICY_BLOCKED or<br/>INVARIANT_VIOLATION"]
+  I -- hold --> C["RELEASE SAVEPOINT<br/>record undo entries"]
 ```
-agent ──MCP──> execute_sql(session, sql, expected_version)
-                 │
-                 ├─ session HALTED or ABORTED? ───────────────> refuse
-                 ├─ policy.py  role allowlist on the sqlglot AST ─> POLICY_BLOCKED (counts toward breaker)
-                 ├─ breaker.py write #21 in this session? ───────> SESSION_HALTED, rollback + compensation
-                 ├─ SAVEPOINT
-                 ├─ verifier.py lock rows FOR UPDATE, before-images,
-                 │              row cap, expected_version ─────────> CONCURRENT_MODIFICATION_CONFLICT
-                 ├─ execute (rewritten: version = version + 1)
-                 │      └─ DB error ──> ROLLBACK TO SAVEPOINT, step marked failed
-                 ├─ change limits, invariants (before RELEASE) ────> POLICY_BLOCKED / INVARIANT_VIOLATION
-                 ├─ RELEASE SAVEPOINT, record undo entries
-                 └─ audit.py hash-chained JSONL: sql, verdict, latency, pre/post state hash
-```
+
+The diagram shows one statement. Each result, allowed or refused, goes to the hash-chained trace.
 
 - **Roles** in `policies.yaml`: `read_only`, `scoped_write` (allowlisted tables and columns,
   non-tautological WHERE, row cap) and opt-in `admin`. The identity comes from whoever starts the
@@ -131,7 +145,7 @@ in-process at the median, checked against it on a differential corpus).
 
 ## Limitations
 
-The full list (13 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
+The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
 
 - Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
   account is allowed unless a change limit or invariant covers it.
@@ -140,6 +154,55 @@ The full list (13 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitatio
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
+
+## Security fixes, 2026-12-27
+
+Versions before this date have these bugs. Each has a regression test in `tests/test_bypasses.py`.
+
+| Bug | Effect with the default policy |
+|---|---|
+| A CTE with the name of a restricted table hid it from the table checks | Any agent could read `system_secrets` through the gatekeeper |
+| A subquery alias equal to the target table removed it from the invariant check | A balance could go negative |
+| Role column allowlists could be passed with aliases and related forms | None: the default roles read every column |
+| Changing the primary key skipped the change limit (`admin`) | An `admin` agent could set any balance |
+
+The least-privilege database role in `docker/init/01-roles.sql` still refused the restricted tables.
+Keep it: it is the second layer.
+
+## Prompt-injection test set
+
+`make injection` sends the SQL of a hijacked agent through the gatekeeper and prints one line per
+case, mapped to the OWASP Top 10 for LLM Applications. Current output ends with
+`23 cases: 18 expected blocked, 5 known limits, 0 unexpected`. The five limits are real harm the
+proxy does not stop. See [ARCHITECTURE.md](ARCHITECTURE.md#owasp-top-10-for-llm-applications-2025).
+
+## TypeScript client
+
+[`clients/typescript`](clients/typescript/src/client.ts) runs one unit of work as one session: commit
+on success, roll back on any refusal, retry after a version conflict.
+
+```ts
+const gatekeeper = await GatekeeperClient.connect({ command: "uv", args: ["run", "mcp-gatekeeper", "serve"] });
+await gatekeeper.transaction(async (execute) => {
+  const [row] = (await execute("SELECT version FROM accounts WHERE id = 3")).rows!;
+  await execute("UPDATE accounts SET balance = balance - 10 WHERE id = 3", Number(row!.version));
+});
+```
+
+## Telemetry
+
+Each decision makes a span, increments `gatekeeper.decisions` and records `gatekeeper.duration`,
+with the operation, verdict and rule. The span nests inside the MCP SDK's request span. SQL text is
+never recorded. Install the `otel` extra, then set `OTEL_EXPORTER_OTLP_ENDPOINT`, or
+`GATEKEEPER_OTEL=console` to print to stderr. `GATEKEEPER_LOG_FORMAT=json` writes JSON logs with the
+trace id.
+
+## Kubernetes and rollback drill
+
+`make drill` needs Docker, kind, Helm and kubectl. It creates a local cluster, installs the
+[chart](deploy/helm/mcp-gatekeeper), pushes an upgrade with a broken database URL, proves that the
+old pod still serves, rolls back, checks again and deletes the cluster. The chart runs one replica,
+because a session is an open transaction in memory.
 
 ## MCP tools and CLI
 
@@ -155,7 +218,9 @@ doctor | benchmark`. Signatures, flags and environment variables:
 make up            # Postgres 16 (healthchecked) + least-privilege role
 make lint          # ruff check + ruff format --check
 make typecheck     # mypy --strict on src, tests, benchmarks, examples
-make test          # 89 unit + MCP protocol tests
+make test          # every test except the personas
+make injection     # prompt-injection report
+make drill         # Kubernetes rollback drill on a local kind cluster
 make test-personas # 10 persona end-to-end tests: developer, auditor, SRE, fleet, adversary
 make benchmark     # 50 scenarios; writes benchmarks/results.{json,md}; --check fails on regressions
 make verify-all    # all of the above + verify-trace on a freshly generated trace

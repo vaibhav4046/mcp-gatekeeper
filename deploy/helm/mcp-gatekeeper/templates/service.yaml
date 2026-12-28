@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mcp-gatekeeper
+  labels: {app.kubernetes.io/name: mcp-gatekeeper, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  type: ClusterIP  # the server has no authentication of its own; do not expose it outside
+  selector: {app.kubernetes.io/name: mcp-gatekeeper, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports:
+    - {name: mcp, port: 8000, targetPort: mcp}

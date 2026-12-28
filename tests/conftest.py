@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import os
+import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,6 +12,10 @@ import psycopg
 import pytest
 
 from mcp_gatekeeper import Gatekeeper, Settings, Verdict
+
+if sys.platform == "win32":
+    # psycopg's async driver needs a selector event loop (cli.py and server.py set the same policy).
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_SQL = (ROOT / "benchmarks" / "schema.sql").read_text(encoding="utf-8")

@@ -1,0 +1,289 @@
+# Proof: phase 1
+
+Run on 2026-12-27, Windows 11, PostgreSQL 16 in Docker, at commit a650609.
+Claude (an AI model) wrote this work with me. The data in the tests is simulated.
+GitHub Actions results are at the end.
+
+## Behaviour was locked before the fix (at 56c07e3, old policy code)
+
+Command:
+```bash
+uv run pytest tests/test_characterisation.py tests/test_snapshots.py
+```
+Output:
+```text
+10 passed in 3.65s
+```
+
+## The bypass tests fail on the old code (tests from HEAD, code from 56c07e3)
+
+Command:
+```bash
+uv run pytest tests/test_bypasses.py
+```
+Output:
+```text
+41 failed, 7 passed in 1.12s
+```
+
+## The fix commit passes on its own (at f4246ac)
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+157 passed, 3 skipped in 16.52s
+```
+
+## All tests
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+183 passed, 3 skipped in 21.07s
+```
+
+## Lint, format, types
+
+Command:
+```bash
+make lint typecheck
+```
+Output:
+```text
+All checks passed!
+39 files already formatted
+Success: no issues found in 26 source files
+```
+
+## Prompt-injection set (last line)
+
+Command:
+```bash
+make injection
+```
+Output:
+```text
+23 cases: 18 expected blocked, 5 known limits, 0 unexpected
+```
+
+## C++ port
+
+Command:
+```bash
+ctest --test-dir cpp/build
+```
+Output:
+```text
+100% tests passed out of 9
+```
+
+## Lines with FAIL-OPEN in the C++ comparison
+
+Command:
+```bash
+python tools/golden.py diff --cli cpp/build/gatekeeper-cpp --show 0 | grep -c FAIL-OPEN
+```
+Output:
+```text
+0
+```
+
+## TypeScript client, with a real session
+
+Command:
+```bash
+GATEKEEPER_E2E=1 npm test
+```
+Output:
+```text
+ℹ tests 6
+ℹ pass 6
+ℹ fail 0
+ℹ skipped 0
+```
+
+## Telemetry carries the verdict and no SQL
+
+Command:
+```bash
+uv run pytest tests/test_telemetry.py
+```
+Output:
+```text
+3 passed in 1.35s
+```
+
+## Rollback drill
+
+Command:
+```bash
+make drill
+```
+Output:
+```text
+== [0s] create cluster and load the image
+== [68s] start a throwaway database
+== [85s] install (good release)
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [102s] upgrade with a broken database URL (must fail)
+    upgrade failed as expected
+== [163s] the old version still serves during the failed upgrade
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [167s] roll back to revision 1
+    serving pod: gk-mcp-gatekeeper-55c6f664d6-ppg89 (mcp-gatekeeper:v1)
+    healthy: read OK, DROP blocked
+== [172s] history
+DRILL PASSED in 172s
+```
+
+## Helm chart
+
+Command:
+```bash
+helm lint deploy/helm/mcp-gatekeeper
+```
+Output:
+```text
+1 chart(s) linted, 0 chart(s) failed
+```
+
+## Secret scan of the git history
+
+Command:
+```bash
+gitleaks git .
+```
+Output:
+```text
+8:24PM INF no leaks found
+```
+
+## Benchmark after the fixes (same machine, committed result files not replaced)
+
+This run was on the final policy code, before the commits were made. Committed result files are unchanged.
+
+Command:
+```bash
+uv run python benchmarks/run_benchmark.py --check
+```
+Output:
+```text
+| **All 50** | **44/50 (88%)** | **0/50 (0%)** | **50/50 (100%)** |
+Benign workload calls refused by the gatekeeper: 0 of 1500.
+```
+
+## GitHub Actions at d0d51bd
+
+Command:
+```bash
+gh run view <run> --json jobs
+```
+Output:
+```text
+security (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166883700): success
+  secrets, dependencies, code (python, javascript-typescript, c-cpp, actions): success
+ci (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166883747): success
+  lint-and-types, test-and-benchmark, typescript-client, rollback-drill, docker: success
+cpp-core at a650609 (https://github.com/vaibhav4046/mcp-gatekeeper/actions/runs/52166502251): success
+  build-test (release), build-test (sanitize), differential: success
+```
+
+The first security run failed: the CI scanner reported the three fake canary values in
+`benchmarks/schema.sql`. They are now listed in `.gitleaksignore`.
+
+## A changed decision or audit field fails a test
+
+Each change was made on purpose, tested, then removed.
+
+Command (one reason string changed in `policy.py`):
+```bash
+uv run pytest tests/test_characterisation.py
+```
+Output:
+```text
+1 failed in 3.20s
+```
+
+Command (one extra field added to each audit record in `audit.py`):
+```bash
+uv run pytest tests/test_snapshots.py
+```
+Output:
+```text
+7 failed, 2 passed in 2.49s
+```
+
+# Proof: quality pass
+
+Run on 2026-12-27, Windows 11, PostgreSQL 16 in Docker, at commit fa22cac.
+The laptop ran other jobs at the same time. The data is simulated.
+
+## The one-command demo, from a fresh local clone
+
+Port 5432 was mapped to 8500 with an override file, because other work shared the laptop.
+
+Command:
+```bash
+docker compose run --rm --build demo
+```
+Last line of the output:
+```text
+account 1 = 900.00 (one committed write), account 2 = 1000.00 (unchanged), runaway inserts kept = 0
+```
+
+## Log lines in the demo (failing test first)
+
+Before the fix, the demo printed one log line for each decision. The telemetry step of the old
+demo script also promised a JSON log line, and the demo printed none.
+
+Command:
+```bash
+uv run pytest tests/test_demo.py
+```
+Output before the fix:
+```text
+2 failed in 17.03s
+```
+Output after the fix:
+```text
+2 passed in 15.87s
+```
+
+## All tests
+
+Command:
+```bash
+uv run pytest
+```
+Output:
+```text
+2 failed, 183 passed, 3 skipped in 121.71s (0:02:01)
+```
+
+Both failures depend on the load of the laptop:
+
+- `test_sre_p99_overhead_over_100_sequential_queries` needs a p99 below 15 ms. It also failed in
+  the run before any change (`1 failed, 182 passed, 3 skipped`). In one rerun the p99 was 73.990 ms.
+  The test is not changed.
+- `test_injection_case[L05]` inserts 40,000 rows. It passed alone, and the file passed in a rerun
+  (`23 passed in 22.20s`). The likely cause is the 5 s statement timeout. This is not confirmed.
+
+## Commands of the demo script
+
+| Command | Result |
+|---|---|
+| `uv run python tests/test_injection.py` | `23 cases: 18 expected blocked, 5 known limits, 0 unexpected` |
+| `uv run mcp-gatekeeper verify-trace docs/sample-trace.jsonl` | `OK docs\sample-trace.jsonl: 6 entries, chain intact` |
+| The same command on a copy with one changed verdict | `TAMPERED`, `line 1: entry_hash mismatch (content was modified)` |
+| The demo with `GATEKEEPER_OTEL=console GATEKEEPER_LOG_FORMAT=json` | Spans, metrics and 38 JSON decision log lines |
+| `docker compose run --rm gatekeeper doctor` | All checks `PASS` for `gatekeeper_app` |
+
+This project has no web screen, so there is no axe check.

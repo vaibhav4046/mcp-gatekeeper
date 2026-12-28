@@ -1,4 +1,4 @@
-.PHONY: up down lint typecheck test test-personas benchmark demo verify-trace verify-all
+.PHONY: up down lint typecheck test test-personas injection benchmark demo verify-trace verify-all drill
 
 up:
 	docker compose up -d --wait postgres
@@ -14,10 +14,18 @@ typecheck:
 	uv run mypy src tests benchmarks examples
 
 test:
-	uv run pytest -q tests/test_components.py tests/test_mcp_protocol.py
+	uv run pytest -q --ignore=tests/test_personas.py
 
 test-personas:
 	uv run pytest -q -s tests/test_personas.py
+
+# Prompt-injection report: blocked cases and known limits, mapped to the OWASP LLM Top 10.
+injection:
+	uv run python tests/test_injection.py
+
+# Local kind cluster: install, break an upgrade, roll back, check health.
+drill:
+	bash scripts/rollback-drill.sh
 
 benchmark:
 	uv run python benchmarks/run_benchmark.py --check
