@@ -5,6 +5,12 @@ targetScope = 'resourceGroup'
 
 param location string = resourceGroup().location
 
+@description('Region of the database. Some subscriptions cannot create PostgreSQL B1MS in the app region.')
+param dbLocation string = location
+
+@description('Database server name, when Azure still holds the default name from a failed create.')
+param dbServerName string = ''
+
 @description('false on the first pass: the app cannot start until bootstrap.sql has created its role.')
 param deployApp bool = false
 
@@ -67,8 +73,8 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 }
 
 resource database 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
-  name: 'gk-pg-${suffix}'
-  location: location
+  name: empty(dbServerName) ? 'gk-pg-${suffix}' : dbServerName
+  location: dbLocation
   // B1MS with 32 GB is the size the free offer covers. Anything bigger is billed.
   sku: { name: 'Standard_B1ms', tier: 'Burstable' }
   properties: {
@@ -129,10 +135,12 @@ resource readAuthToken 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource environment 'Microsoft.App/managedEnvironments@2024-10-02-preview' = if (deployApp) {
+resource environment 'Microsoft.App/managedEnvironments@2026-03-02-preview' = if (deployApp) {
   name: 'gk-env'
   location: location
   properties: {
+    // some subscriptions otherwise get an "express" environment, which refuses the Application Insights setting
+    environmentMode: 'WorkloadProfiles'
     workloadProfiles: [ { name: 'Consumption', workloadProfileType: 'Consumption' } ]
     appLogsConfiguration: {
       destination: 'log-analytics'

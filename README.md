@@ -76,7 +76,7 @@ use one server per agent. It does not do TLS itself; put TLS in front of it on a
 
 [`deploy/azure`](deploy/azure/README.md) has Bicep for Container Apps, PostgreSQL, Key Vault and
 Azure Monitor, a GitHub Actions deploy that uses OIDC, expected costs and a teardown script.
-**It has not been run on Azure yet.**
+**It ran on Azure for Students on 28 December 2026**; [deploy/azure/README.md](deploy/azure/README.md) says what was seen and what was not done.
 
 ## Results
 

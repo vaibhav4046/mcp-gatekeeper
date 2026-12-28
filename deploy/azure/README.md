@@ -1,6 +1,15 @@
 # Running mcp-gatekeeper on Azure
 
-**Status: not yet run on Azure.** Checked without a subscription: the Bicep files compile
+**Status: run on Azure for Students on 28 December 2026** (commit `ca5344e`; app in Central India, database
+in India South Central). Seen on the live app: a request with no token got `401`; `/readyz` answered
+`ready`; a request with the token got an MCP answer; plain HTTP redirected (`301`);
+`scripts/drill_check.py` passed (read allowed, `DROP` blocked); Log Analytics held 9 audit or verdict
+lines; Application Insights held 7 requests and 4 database calls; the app is set to 0 to 1 replicas; the
+budget deployment succeeded. **Not done:** the GitHub OIDC deploy login, a load test on Azure, a check
+that the app sleeps and wakes, and screenshots. These numbers come from one manual session, not from a
+committed command.
+
+Also checked without a subscription: the Bicep files compile
 (`bicep build` 0.50.24); every `az` command here parses in Azure CLI 2.94.1; the database script
 passes the app's own safety check on a local copy of Azure's documented permission layout (CI
 repeats this); and the container was tested locally.
@@ -107,6 +116,9 @@ Two errors you might meet:
 
 - `LocationIsOfferRestricted` in pass 1: your subscription cannot create PostgreSQL in that region.
   Run `az group delete --name rg-gatekeeper --yes`, set `LOCATION` to another allowed region and retry.
+- `SkuNotAvailable` for the database: your subscription cannot create `B1MS` in that region. Add
+  `dbLocation=<another allowed region>` to both passes. If Azure then reports `InvalidResourceLocation`,
+  also add `dbServerName=<a new name>`.
 - `psql` times out: allow Cloud Shell's own address, then run `psql` again.
 
   ```bash
