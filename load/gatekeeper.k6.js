@@ -65,7 +65,7 @@ export default function () {
     unexpected.add(true);
     return;
   }
-  const account = 1 + Math.floor(Math.random() * ROWS);
+  const account = 1 + ((__VU * 7919 + __ITER * 31) % ROWS); // spreads users over rows, same every run
   const read = tool("execute_sql", { session_id: sid, sql: `SELECT balance, version FROM accounts WHERE id = ${account}` });
   let ok = read.verdict === "OK";
   if (ok && MODE === "write") {
