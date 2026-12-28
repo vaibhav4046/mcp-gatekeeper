@@ -167,6 +167,22 @@ TEST(PortedPolicy, BlockedUnparseableStatementCountsAsPossibleWrite) {
 }
 
 // ---------------------------------------------------------------- C++-specific robustness
+TEST(CatalogTypes, RegCastsAndEscapedNamesAreBlocked) {
+    const BlockCase cases[] = {
+        {"SELECT CAST('system_secrets' AS regclass)", "TYPE_NOT_ALLOWED"},
+        {"SELECT 'system_secrets'::pg_catalog.\"regclass\"", "TYPE_NOT_ALLOWED"},
+        {"SELECT '{system_secrets}'::_regclass", "TYPE_NOT_ALLOWED"},
+        {"SELECT 10::regrole", "TYPE_NOT_ALLOWED"},
+        {"SELECT 'system_secrets'::U&\"regclass\"", "UNICODE_IDENTIFIER"},
+    };
+    for (const auto& c : cases)
+        for (const char* role : {"scoped_write", "read_only", "admin"}) {
+            const auto r = run(c.sql, role);
+            EXPECT_FALSE(r.allowed) << role << ": " << c.sql;
+            EXPECT_EQ(r.rule_id, c.rule) << role << ": " << c.sql;
+        }
+}
+
 TEST(Robustness, HostileInputsNeverThrowOrHang) {
     const std::string deep(2000, '(');
     for (const std::string& sql : {deep, deep + "1" + std::string(2000, ')'), std::string("SELECT '") + std::string(10000, 'a'),
