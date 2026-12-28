@@ -1,5 +1,6 @@
 // Load test: each iteration is one whole agent transaction over MCP streamable HTTP.
 //   k6 run -e URL=http://127.0.0.1:8000 -e TOKEN=$GATEKEEPER_AUTH_TOKEN -e MODE=read load/gatekeeper.k6.js
+// Start the server with GATEKEEPER_RATE_LIMIT_PER_MINUTE=0: this test sends more than the default 1200 a minute.
 // MODE=read: begin, SELECT, commit.  MODE=write: begin, SELECT, versioned UPDATE, commit.
 // Only point this at a server you own. It writes to the demo `accounts` table in write mode.
 import http from "k6/http";
