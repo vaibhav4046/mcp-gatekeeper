@@ -183,6 +183,23 @@ The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitatio
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
 
+## Load test, 28 December 2026
+
+k6, 8 concurrent users, 60 s per run. One transaction is begin, one or two statements, commit.
+
+| Run | Data | Requests/s | p95 per request | Transactions/s | Errors |
+|---|---|---|---|---|---|
+| Read | 50 accounts, 200 orders | 90 | 182 ms | 30.0 | 0 of 5,425 |
+| Write | 50 accounts, 200 orders | 56 | 290 ms | 11.7 | 0 of 3,368 |
+| Read, table hashing on | 10,000 accounts | 73 | 206 ms | 24.1 | 0 of 4,366 |
+| Read, `GATEKEEPER_HASH_STATE=0` | 10,000 accounts | 86 | 185 ms | 28.4 | 0 of 5,146 |
+
+**Machine:** the server in a container limited to 0.25 CPU and 512 MiB (about 80 MiB used), with
+verified TLS to PostgreSQL and trace lines logged. The database and k6 ran unrestricted on the same
+4-CPU Xeon 2.1 GHz virtual machine. This is **not** an Azure measurement, and no network distance is
+in it. The write run also had 104 version conflicts, which are correct refusals when two users pick
+the same row. Script: [`load/gatekeeper.k6.js`](load/gatekeeper.k6.js).
+
 ## Security fixes, 2026-12-28
 
 Found by testing the HTTP server; each has a regression test.

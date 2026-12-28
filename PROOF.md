@@ -306,4 +306,6 @@ Linux container, 4 vCPU, 15 GiB, Python 3.11, PostgreSQL 16.16 in Docker.
 | The bootstrap script gives a role that passes | run it twice, then `mcp-gatekeeper doctor --strict` | all `PASS` |
 | Pool leak before the fix | `k6`, 8 users, 30 s, pool of 10 | 9 transactions, then 72.7% unexpected verdicts |
 
+| Load test after the fix | `k6 run -e URL=... -e TOKEN=... -e MODE=read\|write load/gatekeeper.k6.js` | table in the README |
+
 Not verified: anything on Azure.
