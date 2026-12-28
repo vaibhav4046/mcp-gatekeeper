@@ -108,7 +108,10 @@ class Invariant(_Strict):
 
 
 class ChangeLimit(_Strict):
-    """Largest allowed change of a numeric column per UPDATE row (checked after the write)."""
+    """Largest net change of a numeric column on one row by one agent (checked after each UPDATE).
+
+    It holds for one statement, and for the sum of an agent's statements within limits.change_window_s.
+    """
 
     table: str
     column: str
@@ -124,6 +127,7 @@ class Limits(_Strict):
     statement_timeout_ms: int = 5000
     lock_timeout_ms: int = 2000
     session_idle_timeout_s: float = 300.0
+    change_window_s: float = Field(default=3600.0, gt=0)  # change limits add up over this long
     compensate_on_trip: bool = True  # undo this session's committed writes when the breaker trips
 
 
@@ -211,6 +215,7 @@ limits:
   statement_timeout_ms: 5000
   lock_timeout_ms: 2000
   session_idle_timeout_s: 300
+  change_window_s: 3600
   compensate_on_trip: true
 """
 
