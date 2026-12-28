@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from typing import Any
 
 import pytest
+import uvicorn
 from conftest import DATABASE_URL
 from pydantic import ValidationError
 
@@ -25,11 +27,13 @@ async def ok_app(_scope: Any, _receive: Any, send: Any) -> None:
     await send({"type": "http.response.start", "status": 200, "headers": []})
 
 
-async def status(app: BearerAuth, *, token: str = TOKEN, method: str = "POST", path: str = "/mcp") -> tuple[int, dict[bytes, bytes]]:
+async def status(
+    app: BearerAuth, *, token: str = TOKEN, method: str = "POST", path: str = "/mcp"
+) -> tuple[int, dict[bytes, bytes]]:
     sent: list[dict[str, Any]] = []
 
-    async def send(message: dict[str, Any]) -> None:
-        sent.append(message)
+    async def send(message: MutableMapping[str, Any]) -> None:
+        sent.append(dict(message))
 
     async def receive() -> dict[str, Any]:
         return {"type": "http.request"}
@@ -88,7 +92,7 @@ async def test_the_served_app_has_the_configured_limit(monkeypatch: pytest.Monke
     async def token_ok(_settings: Settings) -> str:
         return TOKEN
 
-    monkeypatch.setattr(server.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
     monkeypatch.setattr(server, "check_http_startup", token_ok)
     monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
     monkeypatch.setenv("GATEKEEPER_RATE_LIMIT_PER_MINUTE", "7")

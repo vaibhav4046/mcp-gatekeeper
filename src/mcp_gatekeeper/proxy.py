@@ -590,7 +590,9 @@ class Gatekeeper:
                     db_ms=db_ms,
                 )
                 raise _Abort(await self._full_rollback(sess, fp, res))
-        ok = Result(verdict=Verdict.OK, session_id=sid, reason=note, rows=rows, rowcount=rowcount, role=sess.role_name, db_ms=db_ms)
+        ok = Result(
+            verdict=Verdict.OK, session_id=sid, reason=note, rows=rows, rowcount=rowcount, role=sess.role_name, db_ms=db_ms
+        )
         return ok, undo
 
     def _insert_with_keys(self, stmt: exp.Insert, table: str) -> tuple[str, str]:

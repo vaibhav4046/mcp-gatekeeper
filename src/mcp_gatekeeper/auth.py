@@ -29,9 +29,7 @@ PUBLIC_PATHS = frozenset({"/healthz", "/readyz"})
 class BearerAuth:
     """Pure ASGI middleware, so streaming responses pass through untouched."""
 
-    def __init__(
-        self, app: ASGIApp, token: str, per_minute: int = 0, clock: Callable[[], float] = time.monotonic
-    ) -> None:
+    def __init__(self, app: ASGIApp, token: str, per_minute: int = 0, clock: Callable[[], float] = time.monotonic) -> None:
         if len(token) < MIN_TOKEN_LENGTH:
             raise ValueError(f"the auth token must be at least {MIN_TOKEN_LENGTH} characters")
         self.app = app

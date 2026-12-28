@@ -430,9 +430,7 @@ def check(
     if _has_unicode_identifier(sql):
         return _block("UNICODE_IDENTIFIER", 'names written as U&"..." are not allowed', is_write=not is_read, tables=tables)
     if catalog_type := _catalog_type(stmt):
-        return _block(
-            "TYPE_NOT_ALLOWED", f"type {catalog_type} reads the system catalogs", is_write=not is_read, tables=tables
-        )
+        return _block("TYPE_NOT_ALLOWED", f"type {catalog_type} reads the system catalogs", is_write=not is_read, tables=tables)
 
     if not is_ddl:
         blocked = _check_columns(stmt, role)

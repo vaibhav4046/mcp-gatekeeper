@@ -18,9 +18,7 @@ DROP = "DROP TABLE IF EXISTS rv_big; DROP SEQUENCE IF EXISTS rv_produced"
 @pytest.fixture
 async def big(settings: Settings, admin: psycopg.Connection[Any]) -> AsyncIterator[Gatekeeper]:
     reset_schema()
-    admin.execute(
-        f"{DROP}; CREATE TABLE rv_big AS SELECT generate_series(1, 100000) AS id; CREATE SEQUENCE rv_produced"
-    )
+    admin.execute(f"{DROP}; CREATE TABLE rv_big AS SELECT generate_series(1, 100000) AS id; CREATE SEQUENCE rv_produced")
     # nextval counts the rows the database really computed: a sequence does not roll back
     role = DEFAULT_POLICY.roles["admin"]
     roles = {**DEFAULT_POLICY.roles, "admin": role.model_copy(update={"allow_functions": role.allow_functions | {"nextval"}})}
