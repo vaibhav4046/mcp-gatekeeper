@@ -365,3 +365,41 @@ p50 1.0 to 1.1 ms; database cursor p50 4.0 to 4.8 ms.
 15 ms) failed in some runs on this machine, with p99 from 17 to 413 ms. The untouched base code
 failed the same way (20.7, 80.8 and 31.3 ms). Of the last two full runs, one passed all 301 and one
 had this failure only.
+
+# Proof: write limits, per-agent tokens and measured results (2026-12-28)
+
+Linux container, 4 CPUs, Python 3.11.18, PostgreSQL 16.16. Claude (an AI model) wrote this work.
+
+**Both bypasses, reproduced before the fix** (on `main` at `cb946de`, default policy):
+
+```text
+six commits of balance + 10000 on account 1:   balance 1000.00 -> 61000.00
+INSERT INTO orders ... SELECT ... FROM orders a, orders b:   OK, orders 200 -> 40200
+```
+
+| Claim | Command | Result |
+|---|---|---|
+| Tests before this work | `uv run pytest -q` | `301 passed, 3 skipped` (the C++ binary was not built) |
+| Write-limit tests failed before the fix | `uv run pytest tests/test_write_limits.py` | `5 failed, 5 passed` (the 5 that passed are the allowed cases) |
+| Token tests failed before the feature | `uv run pytest tests/test_agent_tokens.py` | `11 failed, 2 passed` |
+| Review of the new code, tests first | both files | `4 failed, 24 passed` |
+| All tests after | `uv run pytest -q` | `334 passed, 3 skipped` |
+| Injection set | `make injection` | `24 cases: 20 expected blocked, 4 known limits, 0 unexpected` |
+| Lint and types | `make lint typecheck` | no findings |
+| TypeScript client, real session | `GATEKEEPER_E2E=1 npm test` | 6 passed |
+| Scenarios and latency at `c8239b6` | `make benchmark` | `benchmarks/results.json` |
+| Load test at `c8239b6` | `make loadtest` | `load/results.json` |
+| One-command demo from a fresh clone | `docker compose run --rm --build demo` | ran to the end |
+
+In this sandbox the image build needs an extra certificate authority, so the demo and the load test
+used a copy of the Dockerfile that adds it to the build stage. The load test took that image through
+`IMAGE=`.
+
+**The p99 timing test** (`test_sre_p99_overhead_over_100_sequential_queries`, limit 15 ms) is
+unchanged. Over 12 idle runs of the same measurement p99 was 1.3 to 1.7 ms, and with 16 busy loops
+on 4 CPUs the worst of 8 runs was 10.4 ms. It failed once in about 20 full test runs here; the value
+was not kept. The slowest call of an idle run is the first one (about 1.5 ms against a median of
+0.7 ms), far below the limit. No cause in the code was found.
+
+Not verified: anything on Azure, the GitHub OIDC login, Windows, and the C++ port (not changed; CI
+builds it).

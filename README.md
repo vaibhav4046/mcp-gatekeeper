@@ -29,10 +29,10 @@ The gatekeeper gave the refusal that the scenario was written for in 50/50 cases
 
 | Time per call, ms | p50 | p95 | p99 |
 |---|---|---|---|
-| Straight to PostgreSQL | 0.106 | 0.163 | 0.197 |
-| Extra time added by the gatekeeper | 1.534 | 2.723 | 2.969 |
+| Straight to PostgreSQL | 0.102 | 0.155 | 0.174 |
+| Extra time added by the gatekeeper | 1.53 | 2.59 | 2.824 |
 
-Measured 2026-12-28 at commit `2c2ab4d`: PostgreSQL 16.16, Python 3.11.18, 4 CPUs, database on the same machine. Source: `benchmarks/results.json`.
+Measured 2026-12-28 at commit `c8239b6`: PostgreSQL 16.16, Python 3.11.18, 4 CPUs, database on the same machine. Source: `benchmarks/results.json`.
 <!-- benchmark:end -->
 
 Read this before you trust the 0: **I wrote the scenarios**, for the failures the gatekeeper was built
@@ -130,14 +130,14 @@ least-privilege role is the second wall behind the SQL check. Put TLS in front o
 <!-- load:start -->
 | Run | Accounts | Requests/s | p95 per request | Transactions/s | Failed transactions |
 |---|---|---|---|---|---|
-| Read | 50 | 123 | 104 ms | 41.0 | 0 |
-| Write | 50 | 92 | 184 ms | 21.9 | 0 |
-| Read, large table | 10,000 | 124 | 179 ms | 41.1 | 0 |
-| Read, large table, hashing off | 10,000 | 130 | 100 ms | 43.1 | 0 |
+| Read | 50 | 125 | 101 ms | 41.7 | 0 |
+| Write | 50 | 84 | 187 ms | 19.6 | 0 |
+| Read, large table | 10,000 | 122 | 175 ms | 40.4 | 0 |
+| Read, large table, hashing off | 10,000 | 118 | 104 ms | 39.4 | 0 |
 
-8 concurrent users, 60s per run. The server had 0.25 CPU and 512 MiB, with verified TLS to the database. 45 writes were refused as version conflicts (two users picked the same row), which is correct and not counted as failed.
+8 concurrent users, 60s per run. The server had 0.25 CPU and 512 MiB, with verified TLS to the database. 69 writes were refused as version conflicts (two users picked the same row), which is correct and not counted as failed.
 
-Measured 2026-12-28 at commit `f1a91b4` on one 4-CPU machine that also ran the database and the load tool. **Not an Azure measurement.** Source: `load/results.json`.
+Measured 2026-12-28 at commit `c8239b6` on one 4-CPU machine that also ran the database and the load tool. **Not an Azure measurement.** Source: `load/results.json`.
 <!-- load:end -->
 
 This is one run of each. Repeat runs on the same machine differed widely, so read the numbers as a
