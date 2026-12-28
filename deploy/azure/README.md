@@ -107,6 +107,9 @@ Two errors you might meet:
 
 - `LocationIsOfferRestricted` in pass 1: your subscription cannot create PostgreSQL in that region.
   Run `az group delete --name rg-gatekeeper --yes`, set `LOCATION` to another allowed region and retry.
+- `SkuNotAvailable` for the database: your subscription cannot create `B1MS` in that region. Add
+  `dbLocation=<another allowed region>` to both passes. If Azure then reports `InvalidResourceLocation`,
+  also add `dbServerName=<a new name>`.
 - `psql` times out: allow Cloud Shell's own address, then run `psql` again.
 
   ```bash
