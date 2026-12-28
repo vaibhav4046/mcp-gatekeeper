@@ -135,6 +135,7 @@ class Gatekeeper:
         )
         await pool.open(wait=True)
         known = [*await _secret_values(pool), *filter(None, [settings.auth_token, settings.audit_key])]
+        known += settings.token_agents()
         gk = cls(pool, settings, Redactor(known))
         await gk.refresh_schema()
         return gk
@@ -263,17 +264,18 @@ class Gatekeeper:
             await self.close_session(sid)
         return stale
 
-    def _get(self, session_id: str) -> Session | None:
+    def _get(self, session_id: str, caller: str | None) -> Session | None:
+        """The session, if it exists and belongs to the caller. None as caller: stdio or tests, one identity."""
         sess = self.sessions.get(session_id)
-        if sess is None:
+        if sess is None or (caller is not None and sess.agent != caller):
             return None
         sess.last_used = time.monotonic()
         return sess
 
     @observed("commit_session")
-    async def commit_session(self, session_id: str) -> Result:
+    async def commit_session(self, session_id: str, caller: str | None = None) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
@@ -323,9 +325,9 @@ class Gatekeeper:
         return res
 
     @observed("rollback_session")
-    async def rollback_session(self, session_id: str) -> Result:
+    async def rollback_session(self, session_id: str, caller: str | None = None) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
@@ -349,19 +351,25 @@ class Gatekeeper:
     def trace_path(self, session_id: str) -> Path:
         return Path(self.s.trace_dir) / f"{session_id}.jsonl"
 
-    def get_trace(self, session_id: str) -> list[dict[str, Any]] | None:
+    def get_trace(self, session_id: str, caller: str | None = None) -> list[dict[str, Any]] | None:
         if not all(c in "0123456789abcdef" for c in session_id) or not session_id:
             return None
         path = self.trace_path(session_id)
         if not path.exists():
             return None
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        # the first line names the owner, also for a session that is closed
+        if caller is not None and (not events or events[0].get("agent") != caller):
+            return None
+        return events
 
     # ------------------------------------------------------------------ execute
     @observed("execute_sql")
-    async def execute_sql(self, session_id: str, sql_text: str, expected_version: int | None = None) -> Result:
+    async def execute_sql(
+        self, session_id: str, sql_text: str, expected_version: int | None = None, caller: str | None = None
+    ) -> Result:
         t0 = time.perf_counter()
-        sess = self._get(session_id)
+        sess = self._get(session_id, caller)
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id, reason="begin_session first")
         async with sess.lock:

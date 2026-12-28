@@ -16,12 +16,13 @@ from typing import Any
 import psycopg
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp
 
-from .auth import MIN_TOKEN_LENGTH, BearerAuth
-from .config import Settings
+from .auth import AGENT_KEY, BearerAuth
+from .config import MIN_TOKEN_LENGTH, Settings
 from .privileges import privilege_problems, tls_problems
 from .proxy import Gatekeeper, Result, connection_options
 from .telemetry import JsonFormatter
@@ -96,6 +97,13 @@ def _out(res: Result) -> dict[str, Any]:
     return data
 
 
+def _caller(ctx: Context) -> str | None:
+    """The agent of the token that sent this request. None over stdio, where the operator is the caller."""
+    request = ctx.request_context.request
+    agent = request.scope.get(AGENT_KEY) if request is not None else None
+    return str(agent) if agent is not None else None
+
+
 class StartupRefused(RuntimeError):
     """The HTTP server will not start in an unsafe configuration."""
 
@@ -134,17 +142,24 @@ async def readyz(_request: Request) -> PlainTextResponse:
     return PlainTextResponse("ready" if ok else "not ready", status_code=200 if ok else 503)
 
 
-def http_app(token: str, host: str = "127.0.0.1", per_minute: int = 0) -> ASGIApp:
-    """The streamable HTTP app behind the token check. The only way this server is put on a network."""
-    return BearerAuth(mcp.streamable_http_app(host=host), token, per_minute)
+def http_app(tokens: str | dict[str, str], host: str = "127.0.0.1", per_minute: int = 0) -> ASGIApp:
+    """The streamable HTTP app behind the token check. The only way this server is put on a network.
+
+    `tokens` is one token (the server's own agent) or a map of token to agent."""
+    return BearerAuth(mcp.streamable_http_app(host=host), tokens, per_minute)
 
 
 async def check_http_startup(settings: Settings) -> str:
     """Return the token, or raise with every reason at once."""
     token = settings.auth_token or ""
     problems = []
-    if len(token) < MIN_TOKEN_LENGTH:
+    if len(token) < MIN_TOKEN_LENGTH and (token or not settings.agent_tokens):
         problems.append(f"set GATEKEEPER_AUTH_TOKEN to a random string of at least {MIN_TOKEN_LENGTH} characters")
+    else:
+        try:
+            settings.token_agents()
+        except ValueError as e:
+            problems.append(str(e))
     try:
         options = connection_options(settings.policy.limits)  # check the role that the pool will use
         async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=10, options=options) as conn:
@@ -162,41 +177,41 @@ async def check_http_startup(settings: Settings) -> str:
 async def _serve_http(host: str, port: int) -> None:
     settings = Settings.from_env()
     token = await check_http_startup(settings)
-    app = http_app(token, host, settings.rate_limit_per_minute)
+    app = http_app(settings.token_agents() or token, host, settings.rate_limit_per_minute)
     config = uvicorn.Config(app, host=host, port=port, log_level="info", log_config=None)
     await uvicorn.Server(config).serve()
 
 
 @mcp.tool()
-async def begin_session() -> dict[str, Any]:
+async def begin_session(ctx: Context) -> dict[str, Any]:
     """Open a gatekeeper session (one database transaction at a time). Returns session_id and role.
 
-    The agent identity and role are fixed by whoever started this server, not by the caller."""
-    return _out(await _gk().begin_session())
+    The agent identity and role are fixed by the operator (the server's agent, or the HTTP token)."""
+    return _out(await _gk().begin_session(_caller(ctx)))
 
 
 @mcp.tool()
-async def execute_sql(session_id: str, sql: str, expected_version: int | None = None) -> dict[str, Any]:
+async def execute_sql(session_id: str, sql: str, ctx: Context, expected_version: int | None = None) -> dict[str, Any]:
     """Run one SQL statement inside the session. UPDATE/DELETE on versioned tables need expected_version."""
-    return _out(await _gk().execute_sql(session_id, sql, expected_version))
+    return _out(await _gk().execute_sql(session_id, sql, expected_version, _caller(ctx)))
 
 
 @mcp.tool()
-async def commit_session(session_id: str) -> dict[str, Any]:
+async def commit_session(session_id: str, ctx: Context) -> dict[str, Any]:
     """Commit the session transaction. Refused if any mutating step failed."""
-    return _out(await _gk().commit_session(session_id))
+    return _out(await _gk().commit_session(session_id, _caller(ctx)))
 
 
 @mcp.tool()
-async def rollback_session(session_id: str) -> dict[str, Any]:
+async def rollback_session(session_id: str, ctx: Context) -> dict[str, Any]:
     """Roll back the session transaction and clear an ABORTED state."""
-    return _out(await _gk().rollback_session(session_id))
+    return _out(await _gk().rollback_session(session_id, _caller(ctx)))
 
 
 @mcp.tool()
-async def get_session_trace(session_id: str) -> dict[str, Any]:
+async def get_session_trace(session_id: str, ctx: Context) -> dict[str, Any]:
     """Return the hash-chained JSONL replay trace of a session as a list of events."""
-    events = _gk().get_trace(session_id)
+    events = _gk().get_trace(session_id, _caller(ctx))
     if events is None:
         return {"verdict": "UNKNOWN_SESSION", "session_id": session_id}
     return {"session_id": session_id, "events": events}
