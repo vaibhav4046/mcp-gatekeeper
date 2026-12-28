@@ -230,6 +230,9 @@ class Settings(BaseModel):
     pool_min: int = 2
     pool_max: int = 50
     session_acquire_timeout_s: float = 10.0
+    auth_token: str | None = Field(default=None, repr=False)  # required to serve over HTTP
+    require_db_tls: bool = False  # refuse to serve unless the database certificate is verified
+    audit_to_logs: bool = False  # also send every trace line to the log, so it outlives the container
 
     @classmethod
     def from_env(cls, **overrides: object) -> Settings:
@@ -244,5 +247,15 @@ class Settings(BaseModel):
             values["agent"] = agent
         if policy_path := os.environ.get("GATEKEEPER_POLICY"):
             values["policy"] = Policy.load(policy_path)
+        for name, field in (
+            ("GATEKEEPER_AUTH_TOKEN", "auth_token"),
+            ("GATEKEEPER_POOL_MIN", "pool_min"),
+            ("GATEKEEPER_POOL_MAX", "pool_max"),
+            ("GATEKEEPER_HASH_STATE", "hash_state"),
+            ("GATEKEEPER_REQUIRE_DB_TLS", "require_db_tls"),
+            ("GATEKEEPER_AUDIT_LOG", "audit_to_logs"),
+        ):
+            if value := os.environ.get(name):
+                values[field] = value  # pydantic parses the numbers and booleans and rejects junk
         values.update(overrides)
         return cls.model_validate(values)

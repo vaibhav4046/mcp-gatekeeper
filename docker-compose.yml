@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: gatekeeper
       POSTGRES_DB: gatekeeper
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"              # this machine only
     volumes:
       - ./docker/init/01-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
       - ./benchmarks/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
@@ -39,13 +39,15 @@ services:
     environment:
       DATABASE_URL: postgresql://gatekeeper_app:gatekeeper_app@postgres:5432/gatekeeper
       GATEKEEPER_AGENT: default
+      # Required: `export GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)`. Empty makes the server refuse to start.
+      GATEKEEPER_AUTH_TOKEN: ${GATEKEEPER_AUTH_TOKEN:-}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     read_only: true
     tmpfs:
       - /app/traces:uid=10001
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
       interval: 5s
       timeout: 3s
       retries: 20

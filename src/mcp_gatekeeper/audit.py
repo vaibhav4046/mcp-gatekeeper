@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import re
 import time
 from collections.abc import Iterable
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 GENESIS = "0" * 64
+_mirror = logging.getLogger("mcp_gatekeeper.audit")
 REDACTED = "[REDACTED]"
 
 _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -90,12 +92,13 @@ def sign(digest: str, key: str) -> str:
 class AuditLog:
     """Append-only, hash-chained JSONL trace for one session."""
 
-    def __init__(self, path: Path, redactor: Redactor, key: str | None = None) -> None:
+    def __init__(self, path: Path, redactor: Redactor, key: str | None = None, to_logs: bool = False) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._redactor = redactor
         self._key = key
-        self._fh = path.open("a", encoding="utf-8")
+        self._to_logs = to_logs
+        path.touch()
         self._seq = 0
         self._prev = GENESIS
 
@@ -107,13 +110,16 @@ class AuditLog:
         record = {**body, "entry_hash": digest}
         if self._key:
             record["hmac"] = sign(digest, self._key)
-        self._fh.write(canonical(record) + "\n")
-        self._fh.flush()
+        line = canonical(record)
+        # opened per line: sessions outlive their transactions, so a held handle each would run out
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+        if self._to_logs:  # already redacted; the same bytes, so the chain can be checked from the logs
+            _mirror.info("%s", line)
         self._prev = digest
 
     def close(self) -> None:
-        if not self._fh.closed:
-            self._fh.close()
+        """Nothing stays open between lines; kept so callers can still say they are done."""
 
 
 @dataclass(frozen=True)

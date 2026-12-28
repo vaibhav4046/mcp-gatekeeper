@@ -109,6 +109,11 @@ def setup() -> bool:
     points: MetricExporter
     if console:
         spans, points = ConsoleSpanExporter(out=sys.stderr), ConsoleMetricExporter(out=sys.stderr)
+    elif os.environ.get("OTEL_EXPORTER_OTLP_PROTOCOL") == "grpc":  # Azure Container Apps' agent is gRPC only
+        from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter as GrpcMetrics
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter as GrpcSpans
+
+        spans, points = GrpcSpans(), GrpcMetrics()
     else:
         from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -118,5 +123,6 @@ def setup() -> bool:
     tracer_provider = TracerProvider(resource=resource)
     tracer_provider.add_span_processor(BatchSpanProcessor(spans))
     trace.set_tracer_provider(tracer_provider)
-    metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[PeriodicExportingMetricReader(points)]))
+    if os.environ.get("OTEL_METRICS_EXPORTER") != "none":  # some backends (Application Insights via ACA) take none
+        metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[PeriodicExportingMetricReader(points)]))
     return True

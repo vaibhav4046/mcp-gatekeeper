@@ -17,6 +17,8 @@ from rich.console import Console
 
 from .audit import verify_trace
 from .config import DEFAULT_DATABASE_URL, DEFAULT_POLICY_YAML, Settings
+from .privileges import privilege_problems, tls_problems
+from .proxy import connection_options
 
 app = typer.Typer(help="Deterministic MCP safety proxy for PostgreSQL.", no_args_is_help=True, add_completion=False)
 err = Console(stderr=True)
@@ -72,9 +74,14 @@ def serve(
     except (ValidationError, OSError, ValueError) as e:
         err.print(f"[red]invalid configuration:[/] {e}")
         raise typer.Exit(2) from e
+    from .server import StartupRefused
     from .server import serve as run_server
 
-    run_server(transport.value, host, port)
+    try:
+        run_server(transport.value, host, port)
+    except StartupRefused as e:
+        err.print(f"refusing to serve over HTTP: {e}", markup=False, soft_wrap=True)
+        raise typer.Exit(2) from e
 
 
 @app.command("verify-trace")
@@ -105,9 +112,10 @@ def benchmark(args: Annotated[list[str] | None, typer.Argument(help="Extra args 
 async def _doctor(settings: Settings) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     try:
-        conn = await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5)
-    except psycopg.Error as e:
-        return [("database connection", False, str(e).splitlines()[0])]
+        options = connection_options(settings.policy.limits)  # check the role that the pool will use
+        conn = await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5, options=options)
+    except psycopg.Error as e:  # type only: a libpq message can quote part of the password
+        return [("database connection", False, type(e).__name__)]
     async with conn:
         row = await (
             await conn.execute("SELECT current_user, version(), rolsuper FROM pg_roles WHERE rolname = current_user")
@@ -132,11 +140,19 @@ async def _doctor(settings: Settings) -> list[tuple[str, bool, str]]:
         for table in allowlisted:
             exists = (await (await conn.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))).fetchone() or [False])[0]
             checks.append((f"allowlisted table {table} exists", bool(exists), "ok" if exists else "missing"))
+        problems = await privilege_problems(conn, settings.policy.restricted_tables)
+        checks.append(("least-privilege role", not problems, "; ".join(problems) or "ok"))
+        if settings.require_db_tls:
+            problems = tls_problems(settings.database_url, conn.pgconn.ssl_in_use)
+            checks.append(("verified TLS to the database", not problems, "; ".join(problems) or "ok"))
     return checks
 
 
 @app.command()
-def doctor(policy: Annotated[Path | None, typer.Option(help="policies.yaml to validate.")] = None) -> None:
+def doctor(
+    policy: Annotated[Path | None, typer.Option(help="policies.yaml to validate.")] = None,
+    strict: Annotated[bool, typer.Option(help="Treat warnings as failures (use before deploying).")] = False,
+) -> None:
     """Check DB connectivity, policy validity and database role permissions."""
     if policy is not None:
         os.environ["GATEKEEPER_POLICY"] = str(policy)
@@ -149,7 +165,7 @@ def doctor(policy: Annotated[Path | None, typer.Option(help="policies.yaml to va
     results = asyncio.run(_doctor(settings))
     failed = False
     for name, ok, detail in results:
-        hard = name == "database connection" or name.startswith("allowlisted")
+        hard = strict or name == "database connection" or name.startswith("allowlisted")
         label = "[green]PASS[/]" if ok else ("[red]FAIL[/]" if hard else "[yellow]WARN[/]")
         failed |= hard and not ok
         err.print(f"{label} {name}: {detail}")

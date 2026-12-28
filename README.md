@@ -4,6 +4,9 @@
 with another agent, or commit half a transfer. Prompting it to be careful does not rule that
 out. This project puts a deterministic check in front of every statement instead.
 
+**User:** a developer or platform team that lets an agent write to PostgreSQL. There is no hosted
+demo: run it locally, or on your own Azure subscription.
+
 A deterministic, model-free safety proxy that sits between AI agents and PostgreSQL, exposed as an
 [MCP](https://modelcontextprotocol.io) server. Every statement an agent sends passes a role-based
 sqlglot AST policy, an optimistic-concurrency check, post-write invariants and a per-session circuit
@@ -44,8 +47,35 @@ claude mcp add gatekeeper \
 ```
 
 A project `.mcp.json` example is in [ARCHITECTURE.md](ARCHITECTURE.md#client-configuration).
-The container image serves streamable HTTP: `docker compose --profile app up -d`, then point a
-client at `http://localhost:8000/mcp`.
+### Over HTTP
+
+HTTP callers must send `Authorization: Bearer <token>`. Only `/healthz` and `/readyz` are open.
+
+```bash
+export GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)
+docker compose --profile app up -d        # listens on 127.0.0.1:8000 only
+```
+
+Point the client at `http://localhost:8000/mcp` with that header. The server will not start over
+HTTP without a token of at least 32 characters, or with a database role that is too powerful. It
+checks the login role and every role that it can `SET ROLE` to: role attributes, `CREATE` on the
+schema or database, ownership, `SECURITY DEFINER` functions, restricted tables and views that read
+them. The token stands for one agent:
+use one server per agent. It does not do TLS itself; put TLS in front of it on any network.
+
+| Variable | Meaning |
+|---|---|
+| `GATEKEEPER_AUTH_TOKEN` | Required for HTTP |
+| `GATEKEEPER_REQUIRE_DB_TLS=1` | Refuse to start unless the database certificate is verified |
+| `GATEKEEPER_POOL_MIN`, `GATEKEEPER_POOL_MAX` | Connection pool (default 2 and 50) |
+| `GATEKEEPER_HASH_STATE=0` | Skip the before/after table hashes in traces |
+| `GATEKEEPER_AUDIT_LOG=1` | Also write each trace line to the log |
+
+## Azure
+
+[`deploy/azure`](deploy/azure/README.md) has Bicep for Container Apps, PostgreSQL, Key Vault and
+Azure Monitor, a GitHub Actions deploy that uses OIDC, expected costs and a teardown script.
+**It has not been run on Azure yet.**
 
 ## Results
 
@@ -145,15 +175,61 @@ in-process at the median, checked against it on a differential corpus).
 
 ## Limitations
 
-The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
+The full list (21 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations). The main ones:
 
 - Semantic mistakes inside the declared rules pass: a correctly versioned update to the wrong
   account is allowed unless a change limit or invariant covers it.
 - Compensation reverses this session's committed rows, but anything that read them in between
   already saw them. Emails, HTTP calls and other side effects are never rolled back.
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
+- The role check runs one time, at start, and only over HTTP. For stdio, run `doctor --strict`.
+- The result of a cancelled `COMMIT` is unknown. Check the data before you redo the work.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
+
+## Load test, 28 December 2026
+
+k6, 8 concurrent users, 60 s per run. One transaction is begin, one or two statements, commit.
+
+| Run | Data | Requests/s | p95 per request | Transactions/s | Errors |
+|---|---|---|---|---|---|
+| Read | 50 accounts, 200 orders | 90 | 182 ms | 30.0 | 0 of 5,425 |
+| Write | 50 accounts, 200 orders | 56 | 290 ms | 11.7 | 0 of 3,368 |
+| Read, table hashing on | 10,000 accounts | 73 | 206 ms | 24.1 | 0 of 4,366 |
+| Read, `GATEKEEPER_HASH_STATE=0` | 10,000 accounts | 86 | 185 ms | 28.4 | 0 of 5,146 |
+
+**Machine:** the server in a container limited to 0.25 CPU and 512 MiB (about 80 MiB used), with
+verified TLS to PostgreSQL and trace lines logged. The database and k6 ran unrestricted on the same
+4-CPU Xeon 2.1 GHz virtual machine. This is **not** an Azure measurement, and no network distance is
+in it. The write run also had 104 version conflicts, which are correct refusals when two users pick
+the same row. Script: [`load/gatekeeper.k6.js`](load/gatekeeper.k6.js).
+
+## Review fixes, 2026-12-28
+
+Found by a code review before the merge. Each has a regression test against a real PostgreSQL,
+except the two Azure file rows, which test the text of the files.
+
+| Bug | Effect before the fix | Test |
+|---|---|---|
+| A cancelled call left its transaction usable | `commit` reported `COMMITTED`; a write that broke an invariant could be saved | `tests/test_cancel.py` |
+| `NOINHERIT` memberships were not checked | A role could `SET ROLE` to read restricted tables and still pass the start-up check | `tests/test_role_reach.py` |
+| No check of database `CREATE`, `SECURITY DEFINER` functions, views or other ownership | An over-powered role passed | `tests/test_role_reach.py` |
+| The start-up check and the pool used different connection options | The checked role was not always the role in use | `tests/test_role_reach.py` |
+| A lost connection made `rollback` raise | The pool slot stayed taken | `tests/test_pool.py` |
+| Start-up errors printed libpq messages | Part of the database password could reach the log | `tests/test_secret_leak.py` |
+| The GitHub environment was not limited to `main` (a set-up step) | Any branch could deploy | `tests/test_azure_files.py` |
+| `azure/login` used a tag that can move | A changed tag could run with the deploy token | `tests/test_azure_files.py` |
+
+## Security fixes, 2026-12-28
+
+Found by testing the HTTP server; each has a regression test.
+
+| Bug | Effect before the fix | Test |
+|---|---|---|
+| No authentication over HTTP | Anyone who could reach the port could write and commit | `tests/test_auth.py` |
+| No check on the database role at start-up | The server ran happily as a superuser | `tests/test_auth.py` |
+| `commit` and `rollback` kept the pooled connection for 5 minutes | After about as many sessions as the pool size, new work failed | `tests/test_pool.py` |
+| One open trace file per finished session | Open files grew with traffic | covered by the change in `audit.py` |
 
 ## Security fixes, 2026-12-27
 

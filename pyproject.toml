@@ -7,6 +7,8 @@ authors = [{ name = "Vaibhav Lalwani" }]
 requires-python = ">=3.11"
 dependencies = [
     "mcp[cli]>=2.3.0",
+    "starlette>=0.48",
+    "uvicorn>=0.37",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
@@ -22,6 +24,7 @@ mcp-gatekeeper = "mcp_gatekeeper.cli:main"
 
 [project.optional-dependencies]
 otel = [
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45",
     "opentelemetry-exporter-otlp-proto-http>=1.45",
     "opentelemetry-sdk>=1.45",
 ]
@@ -33,6 +36,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "mypy>=2.4.1",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45",
     "opentelemetry-exporter-otlp-proto-http>=1.45",
     "opentelemetry-sdk>=1.45",
     "pytest>=9.2.0",

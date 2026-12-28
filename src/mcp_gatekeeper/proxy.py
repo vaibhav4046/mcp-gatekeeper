@@ -14,10 +14,13 @@ Order of checks for every execute_sql call:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import time
 import uuid
+from collections.abc import Iterator
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -32,7 +35,7 @@ from sqlglot import exp
 from . import policy as pol
 from .audit import AuditLog, Redactor
 from .breaker import CircuitBreaker
-from .config import Settings
+from .config import Limits, Settings
 from .rollback import Session, SessionState, UndoEntry, compensate
 from .telemetry import observed
 from .verifier import Check, VerifyResult, verify_write
@@ -86,6 +89,27 @@ class _Abort(Exception):
         self.result = result
 
 
+CANCELLED_REASON = "a call was cancelled before it finished; call rollback_session and check the data before you redo the work"
+
+
+def connection_options(limits: Limits) -> str:
+    """Options of every agent connection. They replace any in the URL, so the start-up check must use them too."""
+    return f"-c statement_timeout={limits.statement_timeout_ms} -c lock_timeout={limits.lock_timeout_ms}"
+
+
+@contextlib.contextmanager
+def _abort_if_cancelled(sess: Session, **event: Any) -> Iterator[None]:
+    """A call that stops half way leaves a transaction that nobody checked. It must never commit."""
+    try:
+        yield
+    except asyncio.CancelledError:
+        if sess.state == SessionState.ACTIVE:
+            sess.state = SessionState.ABORTED
+            sess.cancelled = True
+        sess.audit.write({**event, "verdict": "CANCELLED", "session_state": sess.state})
+        raise
+
+
 class Gatekeeper:
     def __init__(self, pool: AsyncConnectionPool[Any], settings: Settings, redactor: Redactor | None = None) -> None:
         self.pool = pool
@@ -99,16 +123,16 @@ class Gatekeeper:
 
     @classmethod
     async def create(cls, settings: Settings) -> Gatekeeper:
-        lim = settings.policy.limits
         pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
             settings.database_url,
             min_size=settings.pool_min,
             max_size=settings.pool_max,
-            kwargs={"options": f"-c statement_timeout={lim.statement_timeout_ms} -c lock_timeout={lim.lock_timeout_ms}"},
+            kwargs={"options": connection_options(settings.policy.limits)},
             open=False,
         )
         await pool.open(wait=True)
-        gk = cls(pool, settings, Redactor(await _secret_values(pool)))
+        known = [*await _secret_values(pool), *filter(None, [settings.auth_token, settings.audit_key])]
+        gk = cls(pool, settings, Redactor(known))
         await gk.refresh_schema()
         return gk
 
@@ -154,7 +178,7 @@ class Gatekeeper:
         sid = uuid.uuid4().hex
         try:
             await conn.set_read_only(role.kind == "read_only")  # BEGIN ... READ ONLY on every transaction
-            audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key)
+            audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key, self.s.audit_to_logs)
         except Exception:
             await self.pool.putconn(conn)
             raise
@@ -165,10 +189,41 @@ class Gatekeeper:
         audit.write({"event": "begin_session", "verdict": "OK", "agent": sess.agent, "role": role_name})
         return Result(verdict=Verdict.OK, session_id=sid, session_state=sess.state, role=role_name)
 
+    async def _acquire(self, sess: Session) -> bool:
+        """Give an open session a connection again. False when the pool is empty."""
+        if sess.conn is not None:
+            return True
+        try:
+            conn = await self.pool.getconn(timeout=self.s.session_acquire_timeout_s)
+        except PoolTimeout:
+            return False
+        try:
+            await conn.set_read_only(sess.role.kind == "read_only")
+        except psycopg.Error:
+            await self.pool.putconn(conn)
+            raise
+        sess.conn = conn
+        return True
+
+    async def _release(self, sess: Session) -> None:
+        """Return the connection between transactions, so finished work does not hold up the pool."""
+        if sess.conn is None:
+            return
+        conn, sess.conn = sess.conn, None
+        sess.failed_writes.clear()  # what was not committed is gone
+        sess.pending_undo.clear()
+        try:
+            await conn.rollback()  # a no-op after commit; never hand back an open transaction
+            await conn.set_read_only(False)
+        except psycopg.Error:
+            pass  # broken connection: the pool discards it
+        finally:
+            await self.pool.putconn(conn)
+
     async def _halt(self, sess: Session, reason: str) -> str:
         """Breaker trip: roll back the open transaction, then undo this session's committed writes."""
+        sess.state = SessionState.HALTED  # first, so that a cancel cannot leave the session usable
         await sess.rollback_all()
-        sess.state = SessionState.HALTED
         note = reason
         if self.p.limits.compensate_on_trip and sess.committed_undo:
             ok, detail = await compensate(sess.db, sess.committed_undo, self.p.version_column)
@@ -176,6 +231,7 @@ class Gatekeeper:
             if ok:
                 sess.committed_undo.clear()
             note = f"{reason}; compensation: {detail}"
+        await self._release(sess)  # a halted session never runs SQL again
         log.warning("session %s halted: %s", sess.id, self.redactor.text(note))
         return note
 
@@ -185,19 +241,10 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is not None:
-                try:
-                    await sess.conn.rollback()
-                    await sess.conn.set_read_only(False)
-                except psycopg.Error:
-                    pass  # broken connection: the pool discards it
-                finally:
-                    await self.pool.putconn(sess.conn)
-                    sess.conn = None
+            await self._release(sess)
             prior = sess.state
             sess.state = SessionState.CLOSED
             sess.audit.write({"event": "close_session", "verdict": "ROLLED_BACK", "prior_state": prior})
-            sess.audit.close()
         return Result(verdict=Verdict.ROLLED_BACK, session_id=session_id, session_state=SessionState.CLOSED)
 
     async def reap_idle(self, max_idle_s: float | None = None) -> list[str]:
@@ -211,7 +258,7 @@ class Gatekeeper:
 
     def _get(self, session_id: str) -> Session | None:
         sess = self.sessions.get(session_id)
-        if sess is None or sess.conn is None:
+        if sess is None:
             return None
         sess.last_used = time.monotonic()
         return sess
@@ -223,38 +270,44 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:  # closed while we waited for the lock
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
-            if sess.state == SessionState.HALTED:
-                res = Result(verdict=Verdict.SESSION_HALTED, session_id=session_id, reason=sess.breaker.tripped or "")
-            elif sess.state == SessionState.ABORTED:
-                res = Result(
-                    verdict=Verdict.COMMIT_REFUSED,
-                    session_id=session_id,
-                    rule_id="TRANSACTION_ABORTED",
-                    reason="transaction was already rolled back; call rollback_session and redo the work",
-                )
-            elif sess.failed_writes:
-                failed = list(sess.failed_writes)
-                await sess.rollback_all()
-                res = Result(
-                    verdict=Verdict.COMMIT_REFUSED,
-                    session_id=session_id,
-                    rule_id="PARTIAL_FAILURE",
-                    reason=f"{len(failed)} mutating step(s) failed in this transaction; rolled back everything: {failed}",
-                )
-            else:
-                try:
-                    await sess.commit()
-                    res = Result(verdict=Verdict.COMMITTED, session_id=session_id)
-                except psycopg.Error as e:  # deferred constraint, serialization failure, lost connection
+            with _abort_if_cancelled(sess, event="commit_session"):
+                if sess.state == SessionState.HALTED:
+                    res = Result(verdict=Verdict.SESSION_HALTED, session_id=session_id, reason=sess.breaker.tripped or "")
+                elif sess.state == SessionState.ABORTED:
+                    res = Result(
+                        verdict=Verdict.COMMIT_REFUSED,
+                        session_id=session_id,
+                        rule_id="TRANSACTION_ABORTED",
+                        reason=CANCELLED_REASON
+                        if sess.cancelled
+                        else "transaction was already rolled back; call rollback_session and redo the work",
+                    )
+                elif sess.failed_writes:
+                    failed = list(sess.failed_writes)
                     await sess.rollback_all()
                     res = Result(
                         verdict=Verdict.COMMIT_REFUSED,
                         session_id=session_id,
-                        rule_id="COMMIT_FAILED",
-                        reason=self.redactor.text(f"{e.sqlstate}: {e.diag.message_primary or type(e).__name__}"),
+                        rule_id="PARTIAL_FAILURE",
+                        reason=f"{len(failed)} mutating step(s) failed in this transaction; rolled back everything: {failed}",
                     )
+                elif sess.conn is None:  # nothing has run since the last commit or rollback
+                    res = Result(verdict=Verdict.COMMITTED, session_id=session_id)
+                else:
+                    try:
+                        await sess.commit()
+                        res = Result(verdict=Verdict.COMMITTED, session_id=session_id)
+                    except psycopg.Error as e:  # deferred constraint, serialization failure, lost connection
+                        await sess.rollback_all()
+                        res = Result(
+                            verdict=Verdict.COMMIT_REFUSED,
+                            session_id=session_id,
+                            rule_id="COMMIT_FAILED",
+                            reason=self.redactor.text(f"{e.sqlstate}: {e.diag.message_primary or type(e).__name__}"),
+                        )
+            await self._release(sess)
             res.session_state = sess.state
             res.latency_ms = _ms(t0)
             sess.audit.write({"event": "commit_session", **res.model_dump(exclude={"rows", "session_id"})})
@@ -269,13 +322,17 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
             if sess.state == SessionState.HALTED:
                 res = Result(verdict=Verdict.SESSION_HALTED, session_id=session_id, reason=sess.breaker.tripped or "")
             else:
-                await sess.rollback_all()
+                if sess.conn is not None:
+                    with _abort_if_cancelled(sess, event="rollback_session"):
+                        await sess.rollback_all()
+                    await self._release(sess)
                 sess.state = SessionState.ACTIVE
+                sess.cancelled = False
                 res = Result(verdict=Verdict.ROLLED_BACK, session_id=session_id)
             res.session_state = sess.state
             res.latency_ms = _ms(t0)
@@ -301,9 +358,14 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id, reason="begin_session first")
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
-            res, pre, post = await self._execute_locked(sess, sql_text, expected_version)
+            if sess.state == SessionState.ACTIVE and not await self._acquire(sess):
+                return Result(
+                    verdict=Verdict.POOL_EXHAUSTED, session_id=session_id, reason="no free database connection; retry later"
+                )
+            with _abort_if_cancelled(sess, event="execute_sql", sql=sql_text):
+                res, pre, post = await self._execute_locked(sess, sql_text, expected_version)
             res = res.model_copy(
                 update={"session_state": sess.state, "latency_ms": _ms(t0), "reason": self.redactor.text(res.reason)}
             )
@@ -360,7 +422,9 @@ class Gatekeeper:
                 Result(
                     verdict=Verdict.TRANSACTION_ABORTED,
                     session_id=sid,
-                    reason="transaction was rolled back after a conflict or invariant violation; call rollback_session",
+                    reason=CANCELLED_REASON
+                    if sess.cancelled
+                    else "transaction was rolled back after a conflict or invariant violation; call rollback_session",
                 ),
                 None,
                 None,

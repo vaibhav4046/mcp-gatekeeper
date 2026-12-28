@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
 
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection, Error, sql
 
 from .audit import AuditLog
 from .breaker import CircuitBreaker
@@ -62,6 +63,7 @@ class Session:
         self.committed_undo: list[UndoEntry] = []  # changes this session already committed
         self.last_used = time.monotonic()
         self.ran_ddl = False
+        self.cancelled = False  # a cancelled call aborted the transaction
         self._sp = 0
 
     @property
@@ -84,7 +86,10 @@ class Session:
         await self.db.execute(sql.SQL("RELEASE SAVEPOINT {}").format(sql.Identifier(name)))
 
     async def rollback_all(self) -> None:
-        await self.db.rollback()
+        # A lost connection cannot roll back, and need not: the server already did. Raising here
+        # would skip the release of the pool slot.
+        with contextlib.suppress(Error):
+            await self.db.rollback()
         self.failed_writes.clear()
         self.pending_undo.clear()
 
@@ -152,6 +157,7 @@ async def compensate(conn: AsyncConnection[Any], entries: list[UndoEntry], versi
                 return False, f"row {entry.table}.{entry.pk}={entry.key} changed since this session wrote it; nothing compensated"
         await conn.commit()
     except Exception as e:  # noqa: BLE001 - compensation must never crash the tool call
-        await conn.rollback()
+        with contextlib.suppress(Error):  # the connection may be the thing that failed
+            await conn.rollback()
         return False, f"compensation failed: {type(e).__name__}; nothing compensated"
     return True, f"reversed {len(entries)} committed row change(s)"

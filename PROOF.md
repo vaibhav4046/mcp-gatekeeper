@@ -287,3 +287,46 @@ Both failures depend on the load of the laptop:
 | `docker compose run --rm gatekeeper doctor` | All checks `PASS` for `gatekeeper_app` |
 
 This project has no web screen, so there is no axe check.
+
+# Proof: authentication, pool leak and Azure files (2026-12-28)
+
+Linux container, 4 vCPU, 15 GiB, Python 3.11, PostgreSQL 16.16 in Docker.
+
+| Claim | Command | Result |
+|---|---|---|
+| All tests | `uv run pytest -q` | `210 passed, 3 skipped` (the C++ binary was not built) |
+| Persona tests | `make test-personas` | `10 passed` |
+| Injection set | `make injection` | `23 cases: 18 expected blocked, 5 known limits, 0 unexpected` |
+| The auth tests fail if the check is removed | make `_authorised` return `True`, then `pytest tests/test_auth.py` | `8 failed, 12 passed` |
+| The wrong CA is refused | run the image with the public CA bundle against a self-signed database | `SSL error: certificate verify failed`, exit 2. Since `fe275f2` the message names only the error type. Not run again |
+| `sslmode=require` is refused when TLS is required | same, with `sslmode=require` | `DATABASE_URL must set sslmode=verify-full`, exit 2 |
+| Live connections are encrypted | `select ssl, version from pg_stat_ssl` | `t`, `TLSv1.3` |
+| Traces arrive over OTLP gRPC | image pointed at an OpenTelemetry collector | `gatekeeper.begin_session` span received |
+| Bicep compiles | `bicep build` 0.50.24 on both files | no errors or warnings |
+| The bootstrap script gives a role that passes | run it twice, then `mcp-gatekeeper doctor --strict` | all `PASS` |
+| It also passes with Azure's open `public` schema (it did not before) | CI job `azure-database-setup` | before: `role can create objects`; after: `PASS` |
+| Every `az` command in the guide parses | run each without signing in, Azure CLI 2.94.1 | 21 of 21 reach the sign-in step |
+| Pool leak before the fix | `k6`, 8 users, 30 s, pool of 10 | 9 transactions, then 72.7% unexpected verdicts |
+
+| Load test after the fix | `k6 run -e URL=... -e TOKEN=... -e MODE=read\|write load/gatekeeper.k6.js` | table in the README |
+
+Not verified: anything on Azure.
+
+# Proof: review fixes (2026-12-28)
+
+Windows 11, Python 3.11, PostgreSQL 16.16 (`postgres:16-alpine`) in Docker on port 5538. Code commit `f2af768`.
+`DATABASE_URL=postgresql://gatekeeper:gatekeeper@127.0.0.1:5538/gatekeeper` for the test runs.
+
+| Claim | Command | Result |
+|---|---|---|
+| The new tests failed before the fixes | `uv run pytest tests/test_role_reach.py tests/test_cancel.py tests/test_pool.py tests/test_secret_leak.py tests/test_azure_files.py` | `32 failed, 10 passed` (before the anyio cancel test was added) |
+| The anyio cancel test fails without the fix | `git stash push src/`, then `uv run pytest tests/test_cancel.py -k anyio` | `1 failed` |
+| Before any change | `uv run pytest -q` | `1 failed, 209 passed, 3 skipped` (a test removed `SYSTEMROOT`, which Windows needs) |
+| All tests after the fixes | `uv run pytest -q` | `248 passed, 3 skipped` (the C++ binary was not built) |
+| Lint | `uv run ruff check .` and `uv run ruff format --check .` | `All checks passed!`, `50 files already formatted` |
+| Types | `uv run mypy src tests benchmarks examples` | `Success: no issues found in 35 source files` |
+| The compose role passes the stricter check | new database from `docker/init`, then `mcp-gatekeeper doctor --strict` as `gatekeeper_app` | all `PASS` |
+| The Azure bootstrap role passes it | the steps of CI job `azure-database-setup`, then `doctor --strict` | all `PASS` |
+
+Not verified: anything on Azure or GitHub. The branch rule of the `azure` environment is a manual step.
+The kind drill and `shellcheck` were not run.

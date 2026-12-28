@@ -8,14 +8,22 @@ import json
 import logging
 import os
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import psycopg
+import uvicorn
 from mcp.server import MCPServer
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp
 
+from .auth import MIN_TOKEN_LENGTH, BearerAuth
 from .config import Settings
-from .proxy import Gatekeeper, Result
+from .privileges import privilege_problems, tls_problems
+from .proxy import Gatekeeper, Result, connection_options
 from .telemetry import JsonFormatter
 from .telemetry import setup as setup_telemetry
 
@@ -31,6 +39,13 @@ call rollback_session, re-read, and retry. A session whose mutating step failed 
 """
 
 
+def _error_type_only(record: logging.LogRecord) -> bool:
+    """The pool logs libpq messages, and those can quote part of the password."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(type(a).__name__ if isinstance(a, BaseException) else a for a in record.args)
+    return True
+
+
 def configure_logging() -> None:
     handler = logging.StreamHandler(sys.stderr)
     if os.environ.get("GATEKEEPER_LOG_FORMAT") == "json":
@@ -39,6 +54,7 @@ def configure_logging() -> None:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     # force: the MCP SDK configures logging when MCPServer is created, which would win otherwise
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    logging.getLogger("psycopg.pool").addFilter(_error_type_only)
 
 
 async def _reaper(gk: Gatekeeper) -> None:
@@ -78,6 +94,75 @@ def _out(res: Result) -> dict[str, Any]:
     # default=str turns Decimal/datetime into strings so the result is plain JSON.
     data: dict[str, Any] = json.loads(json.dumps(res.model_dump(exclude_none=True), default=str))
     return data
+
+
+class StartupRefused(RuntimeError):
+    """The HTTP server will not start in an unsafe configuration."""
+
+
+_ready: tuple[float, bool] = (float("-inf"), False)
+_ready_lock = asyncio.Lock()
+READY_CACHE_S = 10.0
+
+
+async def _database_answers() -> bool:
+    """Cached, and on its own connection: probes are anonymous, and a busy pool is not an outage."""
+    global _ready
+    async with _ready_lock:
+        if time.monotonic() - _ready[0] < READY_CACHE_S:
+            return _ready[1]
+        ok = False
+        if _gatekeeper is not None:
+            try:
+                async with await psycopg.AsyncConnection.connect(_gatekeeper.s.database_url, connect_timeout=3) as conn:
+                    await conn.execute("SELECT 1")
+                ok = True
+            except psycopg.Error as e:
+                log.warning("readiness check failed: %s", type(e).__name__)
+        _ready = (time.monotonic(), ok)
+        return ok
+
+
+@mcp.custom_route("/healthz", methods=["GET"])  # type: ignore[untyped-decorator]
+async def healthz(_request: Request) -> PlainTextResponse:
+    return PlainTextResponse("ok")
+
+
+@mcp.custom_route("/readyz", methods=["GET"])  # type: ignore[untyped-decorator]
+async def readyz(_request: Request) -> PlainTextResponse:
+    ok = await _database_answers()
+    return PlainTextResponse("ready" if ok else "not ready", status_code=200 if ok else 503)
+
+
+def http_app(token: str, host: str = "127.0.0.1") -> ASGIApp:
+    """The streamable HTTP app behind the token check. The only way this server is put on a network."""
+    return BearerAuth(mcp.streamable_http_app(host=host), token)
+
+
+async def check_http_startup(settings: Settings) -> str:
+    """Return the token, or raise with every reason at once."""
+    token = settings.auth_token or ""
+    problems = []
+    if len(token) < MIN_TOKEN_LENGTH:
+        problems.append(f"set GATEKEEPER_AUTH_TOKEN to a random string of at least {MIN_TOKEN_LENGTH} characters")
+    try:
+        options = connection_options(settings.policy.limits)  # check the role that the pool will use
+        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=10, options=options) as conn:
+            problems += await privilege_problems(conn, settings.policy.restricted_tables)
+            if settings.require_db_tls:
+                problems += tls_problems(settings.database_url, conn.pgconn.ssl_in_use)
+    except psycopg.Error as e:
+        # type only: libpq quotes what it cannot parse in the URL, and that can be the password
+        problems.append(f"cannot connect to the database: {type(e).__name__}")
+    if problems:
+        raise StartupRefused("; ".join(problems))
+    return token
+
+
+async def _serve_http(host: str, port: int) -> None:
+    token = await check_http_startup(Settings.from_env())
+    config = uvicorn.Config(http_app(token, host), host=host, port=port, log_level="info", log_config=None)
+    await uvicorn.Server(config).serve()
 
 
 @mcp.tool()
@@ -125,4 +210,4 @@ def serve(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8000) -
     if transport == "stdio":
         mcp.run("stdio")
     else:
-        mcp.run("streamable-http", host=host, port=port)
+        asyncio.run(_serve_http(host, port))

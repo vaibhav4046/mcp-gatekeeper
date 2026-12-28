@@ -32,6 +32,9 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.database.existingSecret }}, key: DATABASE_URL}
+            - name: GATEKEEPER_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.database.existingSecret }}, key: AUTH_TOKEN}
             - {name: GATEKEEPER_AGENT, value: {{ .Values.agent | quote }}}
             - {name: GATEKEEPER_LOG_FORMAT, value: json}
             {{- with .Values.otlpEndpoint }}
@@ -43,7 +46,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 10
           livenessProbe:
-            tcpSocket: {port: mcp}
+            httpGet: {path: /healthz, port: mcp}
             initialDelaySeconds: 10
             periodSeconds: 10
           securityContext:

@@ -67,9 +67,12 @@ k create configmap pg-init --from-file=01-roles.sql=docker/init/01-roles.sql --f
   --dry-run=client -o yaml | k apply -f - >/dev/null
 k apply -f deploy/kind/postgres.yaml >/dev/null
 k rollout status deployment/postgres --timeout=180s
+GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)   # fresh every run, never written to disk
+export GATEKEEPER_AUTH_TOKEN
 for name in gatekeeper-db:postgres gatekeeper-db-broken:no-such-host; do
   k create secret generic "${name%%:*}" \
     --from-literal=DATABASE_URL="postgresql://gatekeeper_app:gatekeeper_app@${name##*:}:5432/gatekeeper" \
+    --from-literal=AUTH_TOKEN="$GATEKEEPER_AUTH_TOKEN" \
     --dry-run=client -o yaml | k apply -f - >/dev/null
 done
 
