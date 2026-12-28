@@ -18,6 +18,7 @@ from rich.console import Console
 from .audit import verify_trace
 from .config import DEFAULT_DATABASE_URL, DEFAULT_POLICY_YAML, Settings
 from .privileges import privilege_problems, tls_problems
+from .proxy import connection_options
 
 app = typer.Typer(help="Deterministic MCP safety proxy for PostgreSQL.", no_args_is_help=True, add_completion=False)
 err = Console(stderr=True)
@@ -111,9 +112,10 @@ def benchmark(args: Annotated[list[str] | None, typer.Argument(help="Extra args 
 async def _doctor(settings: Settings) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     try:
-        conn = await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5)
-    except psycopg.Error as e:
-        return [("database connection", False, str(e).splitlines()[0])]
+        options = connection_options(settings.policy.limits)  # check the role that the pool will use
+        conn = await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5, options=options)
+    except psycopg.Error as e:  # type only: a libpq message can quote part of the password
+        return [("database connection", False, type(e).__name__)]
     async with conn:
         row = await (
             await conn.execute("SELECT current_user, version(), rolsuper FROM pg_roles WHERE rolname = current_user")

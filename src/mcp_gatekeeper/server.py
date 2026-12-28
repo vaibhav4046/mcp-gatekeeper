@@ -23,7 +23,7 @@ from starlette.types import ASGIApp
 from .auth import MIN_TOKEN_LENGTH, BearerAuth
 from .config import Settings
 from .privileges import privilege_problems, tls_problems
-from .proxy import Gatekeeper, Result
+from .proxy import Gatekeeper, Result, connection_options
 from .telemetry import JsonFormatter
 from .telemetry import setup as setup_telemetry
 
@@ -39,6 +39,13 @@ call rollback_session, re-read, and retry. A session whose mutating step failed 
 """
 
 
+def _error_type_only(record: logging.LogRecord) -> bool:
+    """The pool logs libpq messages, and those can quote part of the password."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(type(a).__name__ if isinstance(a, BaseException) else a for a in record.args)
+    return True
+
+
 def configure_logging() -> None:
     handler = logging.StreamHandler(sys.stderr)
     if os.environ.get("GATEKEEPER_LOG_FORMAT") == "json":
@@ -47,6 +54,7 @@ def configure_logging() -> None:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     # force: the MCP SDK configures logging when MCPServer is created, which would win otherwise
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    logging.getLogger("psycopg.pool").addFilter(_error_type_only)
 
 
 async def _reaper(gk: Gatekeeper) -> None:
@@ -138,12 +146,14 @@ async def check_http_startup(settings: Settings) -> str:
     if len(token) < MIN_TOKEN_LENGTH:
         problems.append(f"set GATEKEEPER_AUTH_TOKEN to a random string of at least {MIN_TOKEN_LENGTH} characters")
     try:
-        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=10) as conn:
+        options = connection_options(settings.policy.limits)  # check the role that the pool will use
+        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=10, options=options) as conn:
             problems += await privilege_problems(conn, settings.policy.restricted_tables)
             if settings.require_db_tls:
                 problems += tls_problems(settings.database_url, conn.pgconn.ssl_in_use)
     except psycopg.Error as e:
-        problems.append(f"cannot connect to the database: {str(e).splitlines()[0]}")
+        # type only: libpq quotes what it cannot parse in the URL, and that can be the password
+        problems.append(f"cannot connect to the database: {type(e).__name__}")
     if problems:
         raise StartupRefused("; ".join(problems))
     return token

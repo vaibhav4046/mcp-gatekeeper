@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import socket
 import subprocess
 import sys
@@ -180,7 +181,8 @@ async def test_startup_can_insist_on_verified_tls() -> None:
 
 
 def test_the_command_line_refuses_to_serve_without_a_token() -> None:
-    env = {"PATH": "", "DATABASE_URL": APP_URL}
+    # Windows cannot open a socket without SYSTEMROOT
+    env = {"PATH": "", "DATABASE_URL": APP_URL, "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     run = subprocess.run(
         [sys.executable, "-c", "from mcp_gatekeeper.cli import main; main()", "serve", "--transport", "streamable-http"],
         env=env,
