@@ -135,10 +135,12 @@ resource readAuthToken 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource environment 'Microsoft.App/managedEnvironments@2024-10-02-preview' = if (deployApp) {
+resource environment 'Microsoft.App/managedEnvironments@2026-03-02-preview' = if (deployApp) {
   name: 'gk-env'
   location: location
   properties: {
+    // some subscriptions otherwise get an "express" environment, which refuses the Application Insights setting
+    environmentMode: 'WorkloadProfiles'
     workloadProfiles: [ { name: 'Consumption', workloadProfileType: 'Consumption' } ]
     appLogsConfiguration: {
       destination: 'log-analytics'
