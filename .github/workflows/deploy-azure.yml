@@ -1,0 +1,70 @@
+# Manual only. "publish" builds the image and pushes it to GitHub's registry. "deploy" swaps the
+# running app to that image using OIDC: no Azure password is stored anywhere.
+# Set up once with deploy/azure/README.md.
+name: deploy-azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Also update the running Azure app (needs the Azure set-up first)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-azure
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.name.outputs.image }}
+
+  deploy:
+    needs: publish
+    if: inputs.deploy
+    runs-on: ubuntu-latest
+    environment: azure # the federated credential only trusts this environment
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_GROUP: rg-gatekeeper
+      APP_NAME: gk-app
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Roll out the new image
+        run: az containerapp update -g "$APP_GROUP" -n "$APP_NAME" --image "${{ needs.publish.outputs.image }}" --output none
+      - name: Check it is up, and that an anonymous call is refused
+        run: |
+          url="https://$(az containerapp show -g "$APP_GROUP" -n "$APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)"
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors "$url/readyz"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url/mcp")
+          if [ "$status" != 401 ]; then
+            echo "anonymous POST /mcp returned $status, expected 401"
+            exit 1
+          fi

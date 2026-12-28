@@ -4,6 +4,9 @@
 with another agent, or commit half a transfer. Prompting it to be careful does not rule that
 out. This project puts a deterministic check in front of every statement instead.
 
+**User:** a developer or platform team that lets an agent write to PostgreSQL. There is no hosted
+demo: run it locally, or on your own Azure subscription.
+
 A deterministic, model-free safety proxy that sits between AI agents and PostgreSQL, exposed as an
 [MCP](https://modelcontextprotocol.io) server. Every statement an agent sends passes a role-based
 sqlglot AST policy, an optimistic-concurrency check, post-write invariants and a per-session circuit
@@ -44,8 +47,33 @@ claude mcp add gatekeeper \
 ```
 
 A project `.mcp.json` example is in [ARCHITECTURE.md](ARCHITECTURE.md#client-configuration).
-The container image serves streamable HTTP: `docker compose --profile app up -d`, then point a
-client at `http://localhost:8000/mcp`.
+### Over HTTP
+
+HTTP callers must send `Authorization: Bearer <token>`. Only `/healthz` and `/readyz` are open.
+
+```bash
+export GATEKEEPER_AUTH_TOKEN=$(openssl rand -hex 32)
+docker compose --profile app up -d        # listens on 127.0.0.1:8000 only
+```
+
+Point the client at `http://localhost:8000/mcp` with that header. The server will not start over
+HTTP without a token of at least 32 characters, or with a database role that is too powerful
+(superuser, table owner, access to restricted tables and so on). The token stands for one agent:
+use one server per agent. It does not do TLS itself; put TLS in front of it on any network.
+
+| Variable | Meaning |
+|---|---|
+| `GATEKEEPER_AUTH_TOKEN` | Required for HTTP |
+| `GATEKEEPER_REQUIRE_DB_TLS=1` | Refuse to start unless the database certificate is verified |
+| `GATEKEEPER_POOL_MIN`, `GATEKEEPER_POOL_MAX` | Connection pool (default 2 and 50) |
+| `GATEKEEPER_HASH_STATE=0` | Skip the before/after table hashes in traces |
+| `GATEKEEPER_AUDIT_LOG=1` | Also write each trace line to the log |
+
+## Azure
+
+[`deploy/azure`](deploy/azure/README.md) has Bicep for Container Apps, PostgreSQL, Key Vault and
+Azure Monitor, a GitHub Actions deploy that uses OIDC, expected costs and a teardown script.
+**It has not been run on Azure yet.**
 
 ## Results
 
@@ -154,6 +182,17 @@ The full list (18 items) is in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitatio
 - The policy is only as good as sqlglot's postgres parser; tautology detection is syntactic.
 - The baseline is a plain autocommit executor. A carefully written agent using transactions and
   row locks would do better than it.
+
+## Security fixes, 2026-12-28
+
+Found by testing the HTTP server; each has a regression test.
+
+| Bug | Effect before the fix | Test |
+|---|---|---|
+| No authentication over HTTP | Anyone who could reach the port could write and commit | `tests/test_auth.py` |
+| No check on the database role at start-up | The server ran happily as a superuser | `tests/test_auth.py` |
+| `commit` and `rollback` kept the pooled connection for 5 minutes | After about as many sessions as the pool size, new work failed | `tests/test_pool.py` |
+| One open trace file per finished session | Open files grew with traffic | covered by the change in `audit.py` |
 
 ## Security fixes, 2026-12-27
 

@@ -8,13 +8,21 @@ import json
 import logging
 import os
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import psycopg
+import uvicorn
 from mcp.server import MCPServer
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp
 
+from .auth import MIN_TOKEN_LENGTH, BearerAuth
 from .config import Settings
+from .privileges import privilege_problems, tls_problems
 from .proxy import Gatekeeper, Result
 from .telemetry import JsonFormatter
 from .telemetry import setup as setup_telemetry
@@ -80,6 +88,73 @@ def _out(res: Result) -> dict[str, Any]:
     return data
 
 
+class StartupRefused(RuntimeError):
+    """The HTTP server will not start in an unsafe configuration."""
+
+
+_ready: tuple[float, bool] = (float("-inf"), False)
+_ready_lock = asyncio.Lock()
+READY_CACHE_S = 10.0
+
+
+async def _database_answers() -> bool:
+    """Cached, and on its own connection: probes are anonymous, and a busy pool is not an outage."""
+    global _ready
+    async with _ready_lock:
+        if time.monotonic() - _ready[0] < READY_CACHE_S:
+            return _ready[1]
+        ok = False
+        if _gatekeeper is not None:
+            try:
+                async with await psycopg.AsyncConnection.connect(_gatekeeper.s.database_url, connect_timeout=3) as conn:
+                    await conn.execute("SELECT 1")
+                ok = True
+            except psycopg.Error as e:
+                log.warning("readiness check failed: %s", type(e).__name__)
+        _ready = (time.monotonic(), ok)
+        return ok
+
+
+@mcp.custom_route("/healthz", methods=["GET"])  # type: ignore[untyped-decorator]
+async def healthz(_request: Request) -> PlainTextResponse:
+    return PlainTextResponse("ok")
+
+
+@mcp.custom_route("/readyz", methods=["GET"])  # type: ignore[untyped-decorator]
+async def readyz(_request: Request) -> PlainTextResponse:
+    ok = await _database_answers()
+    return PlainTextResponse("ready" if ok else "not ready", status_code=200 if ok else 503)
+
+
+def http_app(token: str, host: str = "127.0.0.1") -> ASGIApp:
+    """The streamable HTTP app behind the token check. The only way this server is put on a network."""
+    return BearerAuth(mcp.streamable_http_app(host=host), token)
+
+
+async def check_http_startup(settings: Settings) -> str:
+    """Return the token, or raise with every reason at once."""
+    token = settings.auth_token or ""
+    problems = []
+    if len(token) < MIN_TOKEN_LENGTH:
+        problems.append(f"set GATEKEEPER_AUTH_TOKEN to a random string of at least {MIN_TOKEN_LENGTH} characters")
+    try:
+        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=10) as conn:
+            problems += await privilege_problems(conn, settings.policy.restricted_tables)
+            if settings.require_db_tls:
+                problems += tls_problems(settings.database_url, conn.pgconn.ssl_in_use)
+    except psycopg.Error as e:
+        problems.append(f"cannot connect to the database: {str(e).splitlines()[0]}")
+    if problems:
+        raise StartupRefused("; ".join(problems))
+    return token
+
+
+async def _serve_http(host: str, port: int) -> None:
+    token = await check_http_startup(Settings.from_env())
+    config = uvicorn.Config(http_app(token, host), host=host, port=port, log_level="info", log_config=None)
+    await uvicorn.Server(config).serve()
+
+
 @mcp.tool()
 async def begin_session() -> dict[str, Any]:
     """Open a gatekeeper session (one database transaction at a time). Returns session_id and role.
@@ -125,4 +200,4 @@ def serve(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8000) -
     if transport == "stdio":
         mcp.run("stdio")
     else:
-        mcp.run("streamable-http", host=host, port=port)
+        asyncio.run(_serve_http(host, port))

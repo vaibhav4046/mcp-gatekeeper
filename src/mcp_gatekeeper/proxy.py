@@ -108,7 +108,8 @@ class Gatekeeper:
             open=False,
         )
         await pool.open(wait=True)
-        gk = cls(pool, settings, Redactor(await _secret_values(pool)))
+        known = [*await _secret_values(pool), *filter(None, [settings.auth_token, settings.audit_key])]
+        gk = cls(pool, settings, Redactor(known))
         await gk.refresh_schema()
         return gk
 
@@ -154,7 +155,7 @@ class Gatekeeper:
         sid = uuid.uuid4().hex
         try:
             await conn.set_read_only(role.kind == "read_only")  # BEGIN ... READ ONLY on every transaction
-            audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key)
+            audit = AuditLog(Path(self.s.trace_dir) / f"{sid}.jsonl", self.redactor, self.s.audit_key, self.s.audit_to_logs)
         except Exception:
             await self.pool.putconn(conn)
             raise
@@ -164,6 +165,35 @@ class Gatekeeper:
         self.sessions[sid] = sess
         audit.write({"event": "begin_session", "verdict": "OK", "agent": sess.agent, "role": role_name})
         return Result(verdict=Verdict.OK, session_id=sid, session_state=sess.state, role=role_name)
+
+    async def _acquire(self, sess: Session) -> bool:
+        """Give an open session a connection again. False when the pool is empty."""
+        if sess.conn is not None:
+            return True
+        try:
+            conn = await self.pool.getconn(timeout=self.s.session_acquire_timeout_s)
+        except PoolTimeout:
+            return False
+        try:
+            await conn.set_read_only(sess.role.kind == "read_only")
+        except psycopg.Error:
+            await self.pool.putconn(conn)
+            raise
+        sess.conn = conn
+        return True
+
+    async def _release(self, sess: Session) -> None:
+        """Return the connection between transactions, so finished work does not hold up the pool."""
+        if sess.conn is None:
+            return
+        conn, sess.conn = sess.conn, None
+        try:
+            await conn.rollback()  # a no-op after commit; never hand back an open transaction
+            await conn.set_read_only(False)
+        except psycopg.Error:
+            pass  # broken connection: the pool discards it
+        finally:
+            await self.pool.putconn(conn)
 
     async def _halt(self, sess: Session, reason: str) -> str:
         """Breaker trip: roll back the open transaction, then undo this session's committed writes."""
@@ -176,6 +206,7 @@ class Gatekeeper:
             if ok:
                 sess.committed_undo.clear()
             note = f"{reason}; compensation: {detail}"
+        await self._release(sess)  # a halted session never runs SQL again
         log.warning("session %s halted: %s", sess.id, self.redactor.text(note))
         return note
 
@@ -185,19 +216,10 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is not None:
-                try:
-                    await sess.conn.rollback()
-                    await sess.conn.set_read_only(False)
-                except psycopg.Error:
-                    pass  # broken connection: the pool discards it
-                finally:
-                    await self.pool.putconn(sess.conn)
-                    sess.conn = None
+            await self._release(sess)
             prior = sess.state
             sess.state = SessionState.CLOSED
             sess.audit.write({"event": "close_session", "verdict": "ROLLED_BACK", "prior_state": prior})
-            sess.audit.close()
         return Result(verdict=Verdict.ROLLED_BACK, session_id=session_id, session_state=SessionState.CLOSED)
 
     async def reap_idle(self, max_idle_s: float | None = None) -> list[str]:
@@ -211,7 +233,7 @@ class Gatekeeper:
 
     def _get(self, session_id: str) -> Session | None:
         sess = self.sessions.get(session_id)
-        if sess is None or sess.conn is None:
+        if sess is None:
             return None
         sess.last_used = time.monotonic()
         return sess
@@ -223,7 +245,7 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:  # closed while we waited for the lock
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
             if sess.state == SessionState.HALTED:
                 res = Result(verdict=Verdict.SESSION_HALTED, session_id=session_id, reason=sess.breaker.tripped or "")
@@ -243,6 +265,8 @@ class Gatekeeper:
                     rule_id="PARTIAL_FAILURE",
                     reason=f"{len(failed)} mutating step(s) failed in this transaction; rolled back everything: {failed}",
                 )
+            elif sess.conn is None:  # nothing has run since the last commit or rollback
+                res = Result(verdict=Verdict.COMMITTED, session_id=session_id)
             else:
                 try:
                     await sess.commit()
@@ -255,6 +279,7 @@ class Gatekeeper:
                         rule_id="COMMIT_FAILED",
                         reason=self.redactor.text(f"{e.sqlstate}: {e.diag.message_primary or type(e).__name__}"),
                     )
+            await self._release(sess)
             res.session_state = sess.state
             res.latency_ms = _ms(t0)
             sess.audit.write({"event": "commit_session", **res.model_dump(exclude={"rows", "session_id"})})
@@ -269,12 +294,14 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
             if sess.state == SessionState.HALTED:
                 res = Result(verdict=Verdict.SESSION_HALTED, session_id=session_id, reason=sess.breaker.tripped or "")
             else:
-                await sess.rollback_all()
+                if sess.conn is not None:
+                    await sess.rollback_all()
+                    await self._release(sess)
                 sess.state = SessionState.ACTIVE
                 res = Result(verdict=Verdict.ROLLED_BACK, session_id=session_id)
             res.session_state = sess.state
@@ -301,8 +328,12 @@ class Gatekeeper:
         if sess is None:
             return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id, reason="begin_session first")
         async with sess.lock:
-            if sess.conn is None:
+            if sess.state == SessionState.CLOSED:
                 return Result(verdict=Verdict.UNKNOWN_SESSION, session_id=session_id)
+            if sess.state == SessionState.ACTIVE and not await self._acquire(sess):
+                return Result(
+                    verdict=Verdict.POOL_EXHAUSTED, session_id=session_id, reason="no free database connection; retry later"
+                )
             res, pre, post = await self._execute_locked(sess, sql_text, expected_version)
             res = res.model_copy(
                 update={"session_state": sess.state, "latency_ms": _ms(t0), "reason": self.redactor.text(res.reason)}

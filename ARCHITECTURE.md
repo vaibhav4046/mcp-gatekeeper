@@ -1,8 +1,9 @@
 # Architecture
 
 mcp-gatekeeper is one Python process: an MCP server (`server.py`, CLI in `cli.py`) in front of a
-`Gatekeeper` (`proxy.py`) that owns a psycopg 3 async connection pool. Each agent session holds one
-pooled connection for its lifetime, so its statements share one PostgreSQL transaction at a time.
+`Gatekeeper` (`proxy.py`) that owns a psycopg 3 async connection pool. A session takes a pooled
+connection when it has work and returns it at commit or rollback, so the statements of one unit of
+work share one PostgreSQL transaction. Over HTTP, `auth.py` requires a bearer token.
 All decisions are deterministic code over the sqlglot AST, the policy file, and rows read from the
 database. Nothing calls a model.
 
@@ -82,9 +83,11 @@ database credentials or audit key.
 | **Denial of service** | Long queries, lock hogging, retry storms, write floods, abandoned sessions | `statement_timeout` 5 s, `lock_timeout` 2 s; breaker; idle reaper returns connections; pool timeout returns `POOL_EXHAUSTED` |
 | **Elevation of privilege** | `read_only` agent writing; `SET`, `COPY`, `DO`, `SET TRANSACTION READ WRITE`, nested writes in CTEs, upserts, version tampering | Role checks on the AST plus `READ ONLY` transactions; statement allowlist; nested statements blocked; `ON CONFLICT DO UPDATE` blocked; version column managed by the proxy |
 
-Out of scope: a compromised gatekeeper host, a database role that bypasses the proxy, attacks on the
-MCP transport itself (authenticate it separately, e.g. behind a reverse proxy for HTTP), and denial
-of service against the proxy process.
+Over HTTP every request needs a bearer token, and start-up fails on an over-privileged database role.
+
+Out of scope: a compromised gatekeeper host, a database role that bypasses the proxy, TLS in front
+of the HTTP port (the platform or a reverse proxy provides it), a stolen token, and denial of
+service against the proxy process (there is no rate limit).
 
 ## Measured results
 

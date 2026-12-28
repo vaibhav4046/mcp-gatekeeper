@@ -74,6 +74,17 @@ jobs:
       - name: The one-command demo from the README
         run: docker compose run --rm --build demo
 
+  azure-templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile the Bicep files
+        run: |
+          az bicep build --file deploy/azure/main.bicep --stdout > /dev/null
+          az bicep build --file deploy/azure/budget.bicep --stdout > /dev/null
+      - name: Check the scripts
+        run: shellcheck deploy/azure/*.sh
+
   typescript-client:
     runs-on: ubuntu-latest
     services:

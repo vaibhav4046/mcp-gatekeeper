@@ -287,3 +287,23 @@ Both failures depend on the load of the laptop:
 | `docker compose run --rm gatekeeper doctor` | All checks `PASS` for `gatekeeper_app` |
 
 This project has no web screen, so there is no axe check.
+
+# Proof: authentication, pool leak and Azure files (2026-12-28)
+
+Linux container, 4 vCPU, 15 GiB, Python 3.11, PostgreSQL 16.16 in Docker.
+
+| Claim | Command | Result |
+|---|---|---|
+| All tests | `uv run pytest -q` | `210 passed, 3 skipped` (the C++ binary was not built) |
+| Persona tests | `make test-personas` | `10 passed` |
+| Injection set | `make injection` | `23 cases: 18 expected blocked, 5 known limits, 0 unexpected` |
+| The auth tests fail if the check is removed | make `_authorised` return `True`, then `pytest tests/test_auth.py` | `8 failed, 12 passed` |
+| The wrong CA is refused | run the image with the public CA bundle against a self-signed database | `SSL error: certificate verify failed`, exit 2 |
+| `sslmode=require` is refused when TLS is required | same, with `sslmode=require` | `DATABASE_URL must set sslmode=verify-full`, exit 2 |
+| Live connections are encrypted | `select ssl, version from pg_stat_ssl` | `t`, `TLSv1.3` |
+| Traces arrive over OTLP gRPC | image pointed at an OpenTelemetry collector | `gatekeeper.begin_session` span received |
+| Bicep compiles | `bicep build` 0.50.24 on both files | no errors or warnings |
+| The bootstrap script gives a role that passes | run it twice, then `mcp-gatekeeper doctor --strict` | all `PASS` |
+| Pool leak before the fix | `k6`, 8 users, 30 s, pool of 10 | 9 transactions, then 72.7% unexpected verdicts |
+
+Not verified: anything on Azure.

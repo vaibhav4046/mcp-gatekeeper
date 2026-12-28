@@ -4,7 +4,8 @@ image:
   pullPolicy: IfNotPresent
 
 database:
-  # A Secret you create first, with the key DATABASE_URL. Use a least-privilege database role.
+  # A Secret you create first, with the keys DATABASE_URL and AUTH_TOKEN (32+ random characters).
+  # The server refuses to start with an owner or superuser database role.
   existingSecret: gatekeeper-db
 
 agent: default
