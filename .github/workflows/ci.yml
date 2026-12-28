@@ -87,6 +87,48 @@ jobs:
       - name: Check the scripts
         run: shellcheck deploy/azure/*.sh
 
+  azure-database-setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: gatekeeper
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gatekeeper"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+      - run: uv sync --locked
+      - name: Copy Azure's documented permissions (public schema open to all, admin not a superuser)
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          psql -h localhost -U postgres -d gatekeeper -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE azure_pg_admin NOLOGIN CREATEROLE" \
+            -c "CREATE ROLE gkadmin LOGIN CREATEROLE CREATEDB PASSWORD 'ci-only' IN ROLE azure_pg_admin" \
+            -c "ALTER SCHEMA public OWNER TO azure_pg_admin" \
+            -c "GRANT CREATE, USAGE ON SCHEMA public TO PUBLIC"
+      - name: Run the Azure bootstrap twice, then the strict safety check as the app role
+        env:
+          PGPASSWORD: ci-only
+          DATABASE_URL: postgresql://gatekeeper_app:ci-only-app-password@localhost:5432/gatekeeper
+        run: |
+          for run in 1 2; do
+            psql -h localhost -U gkadmin -d gatekeeper -v app_password=ci-only-app-password -f deploy/azure/bootstrap.sql
+          done
+          uv run mcp-gatekeeper doctor --strict
+
   typescript-client:
     runs-on: ubuntu-latest
     services:

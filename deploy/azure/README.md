@@ -1,7 +1,9 @@
 # Running mcp-gatekeeper on Azure
 
-**Status: not yet run on Azure.** The Bicep files compile (`bicep build`, 0.50.24), the database
-script and the container were tested locally. Nothing below has been run against a subscription.
+**Status: not yet run on Azure.** Checked without a subscription: the Bicep files compile
+(`bicep build` 0.50.24); every `az` command here parses in Azure CLI 2.94.1; the database script
+passes the app's own safety check on a local copy of Azure's documented permission layout (CI
+repeats this); and the container was tested locally.
 
 ```mermaid
 flowchart LR
@@ -83,6 +85,18 @@ az deployment group create -g rg-gatekeeper -f deploy/azure/budget.bicep -p cont
 # Let GitHub deploy without a password, then add the three printed variables in GitHub
 LOCATION="$LOCATION" bash deploy/azure/github-oidc.sh
 ```
+
+Two errors you might meet:
+
+- `LocationIsOfferRestricted` in pass 1: your subscription cannot create PostgreSQL in that region.
+  Run `az group delete --name rg-gatekeeper --yes`, set `LOCATION` to another allowed region and retry.
+- `psql` times out: allow Cloud Shell's own address, then run `psql` again.
+
+  ```bash
+  MYIP=$(curl -s https://api.ipify.org)
+  az postgres flexible-server firewall-rule create -g rg-gatekeeper --server-name "${PGHOST_NAME%%.*}" \
+    --name cloudshell --start-ip-address "$MYIP" --end-ip-address "$MYIP"
+  ```
 
 If Cloud Shell times out and the three passwords are lost, make new ones and run both passes and
 `bootstrap.sql` again.

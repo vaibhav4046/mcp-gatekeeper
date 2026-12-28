@@ -6,7 +6,9 @@
 SELECT 'CREATE ROLE gatekeeper_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gatekeeper_app') \gexec
 ALTER ROLE gatekeeper_app PASSWORD :'app_password';
-GRANT CONNECT ON DATABASE gatekeeper TO gatekeeper_app;
+-- Azure lets every role create objects in a new database's public schema (unlike plain PostgreSQL 15+).
+-- The gatekeeper refuses to start with a role that can, so take that away first.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO gatekeeper_app;
 
 \ir ../../benchmarks/schema.sql

@@ -304,6 +304,8 @@ Linux container, 4 vCPU, 15 GiB, Python 3.11, PostgreSQL 16.16 in Docker.
 | Traces arrive over OTLP gRPC | image pointed at an OpenTelemetry collector | `gatekeeper.begin_session` span received |
 | Bicep compiles | `bicep build` 0.50.24 on both files | no errors or warnings |
 | The bootstrap script gives a role that passes | run it twice, then `mcp-gatekeeper doctor --strict` | all `PASS` |
+| It also passes with Azure's open `public` schema (it did not before) | CI job `azure-database-setup` | before: `role can create objects`; after: `PASS` |
+| Every `az` command in the guide parses | run each without signing in, Azure CLI 2.94.1 | 21 of 21 reach the sign-in step |
 | Pool leak before the fix | `k6`, 8 users, 30 s, pool of 10 | 9 transactions, then 72.7% unexpected verdicts |
 
 | Load test after the fix | `k6 run -e URL=... -e TOKEN=... -e MODE=read\|write load/gatekeeper.k6.js` | table in the README |

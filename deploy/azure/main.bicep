@@ -89,6 +89,7 @@ resource database 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   // protection is verified TLS, a random password and a role that can only edit two tables.
   resource azureServices 'firewallRules' = {
     name: 'allow-azure-services'
+    dependsOn: [ gatekeeperDb ] // one change to the server at a time
     properties: { startIpAddress: '0.0.0.0', endIpAddress: '0.0.0.0' }
   }
 }
